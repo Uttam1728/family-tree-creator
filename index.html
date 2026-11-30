@@ -66,6 +66,8 @@
   @media print {
     #posterQR:not(:empty) { display: flex; position: fixed; right: 6mm; top: 6mm; /* top-right: the sky is always empty there (title is top-left) */ align-items: center; gap: 3mm; background: #fffaf2; border: 0.4mm solid #6b3e1e; border-radius: 3mm; padding: 2.5mm 3.5mm; font: 600 10pt 'Noto Serif Gujarati', serif; color: #4a2c12; }
     #posterQR svg { width: 26mm; height: 26mm; }
+    #posterQR a { display: flex; align-items: center; gap: 3mm; color: inherit; text-decoration: none; }
+    #posterQR b { font: 700 8pt system-ui, sans-serif; color: #6b3e1e; }
   }
   @keyframes grow-out { from { opacity: 1; } to { opacity: 0; } }
   @keyframes grow-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
@@ -552,7 +554,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
      + (subtitle ? `<text x="${minX + 54}" y="${minY + 140}" font-size="32" font-style="italic" fill="#6b4a22" stroke="#fffaf0" stroke-width="4" paint-order="stroke" letter-spacing="2">${esc(subtitle)}</text>` : '')
      + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
   // credit under the ground: part of the picture, so it shows on screen, shared links and Print/PDF alike
-  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with family-tree-creator.pages.dev · app by Ushank Radadiya</text>`;
+  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a></text>`; // clickable on screen and in the PDF
   s += '<g id="handles"></g></g>';
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -1314,7 +1316,8 @@ function openPrint(x, y) {
       try {
         await loadQR();
         const q = qrcode(0, 'M'); q.addData(url); q.make();
-        box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) + `<span>Scan to explore<br>the family tree</span>`;
+        // a real link around it: in the PDF the QR and the address can be tapped/clicked too
+        box.innerHTML = `<a href="${esc(url)}">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<span>Scan or tap to explore<br>the family tree<br><b>${esc(url.replace(/^https?:\/\//, ''))}</b></span></a>`;
       } catch { $('pMsg').textContent = 'Couldn’t load the QR code (no internet?). Printing without it.'; }
     }
     // leaves as sharp as this device allows (iPhones/iPads have a smaller canvas limit)
