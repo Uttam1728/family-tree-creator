@@ -42,7 +42,7 @@
   #menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
   #menu .r { display: flex; gap: 6px; align-items: center; }
   #menu select { font: inherit; flex: 1; min-width: 0; padding: 4px; }
-  #menu .r[hidden] { display: none; }
+  #menu [hidden] { display: none !important; }
   #menu #mCount { width: 52px; }
   #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
   #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
@@ -64,6 +64,11 @@
   #hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
   @keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
   #menu .rel { line-height: 1.5; }
+  #syncStat { font: 600 11px system-ui; color: #4f7a2a; white-space: nowrap; }
+  #syncStat:empty { display: none; }
+  #syncStat[data-st="err"], #syncStat[data-st="changed"] { color: #b3401a; }
+  #menu details summary { cursor: pointer; color: #6b3e1e; font-weight: 600; }
+  #menu .more { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
   #menu .pick { display: flex; gap: 4px; font-weight: 400; }
   #menu .pick input { flex: 1; min-width: 0; }
   #menu .pick button[hidden] { display: none; }
@@ -127,9 +132,9 @@
   <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
   <button id="redoBtn" class="edit" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
   <span class="sep edit"></span>
-  <button class="edit" onclick="root=fresh();update();fit()" title="Start a new, empty tree (Undo brings it back)">Reset</button>
-  <button class="edit" onclick="root=sample();update();fit()" title="Load the Radadiya family tree">Test data</button>
-  <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button>
+  <button class="edit" onclick="startOver(fresh())" title="Start a new, empty tree (Undo brings it back)">Reset</button>
+  <button class="edit" onclick="startOver(sample())" title="Load the Radadiya family tree">Test data</button>
+  <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button><span id="syncStat" class="edit"></span>
   <span class="sep"></span>
   <button onclick="openFind(event.clientX, event.clientY + 20); event.stopPropagation()" title="Find a person, or see how two people are related">🔍 Find</button>
   <button onclick="grow()" title="Watch the tree grow, generation by generation">▶ Grow</button>
@@ -169,7 +174,7 @@ const save = () => viewKey || localStorage.setItem('familyTree', ser());
 const hist = JSON.parse(localStorage.getItem('familyTreeHistory') || '{}');
 let past = hist.past || [], future = hist.future || [], last = ser();
 const saveHist = () => { if (viewKey) return; try { localStorage.setItem('familyTreeHistory', JSON.stringify({ past, future })); } catch { past.splice(0, past.length >> 1); } };
-function restore(json) { last = json; root = JSON.parse(json); save(); saveHist(); render(); syncUndo(); }
+function restore(json) { last = json; root = JSON.parse(json); save(); saveHist(); render(); syncUndo(); scheduleSync(); }
 function undo() { if (past.length && !viewKey) { future.push(last); restore(past.pop()); } }
 function redo() { if (future.length && !viewKey) { past.push(last); restore(future.pop()); } }
 function syncUndo() {
@@ -412,7 +417,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const sx = side * (28 + k * 12), ex = side * (150 + k * 55 + rnd() * 30), ey = T + 6 + k * 7 + rnd() * 6;
     wood += `<path d="${ribbon([[sx, T - 40 - k * 6], [sx + side * 20, T - 5], [ex * 0.6, ey - 4], [ex, ey]], 30 - k * 6, 3)}"/>`;
   }
-  wood += `<path d="M-45 20 C-50 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 50 ${T * .5} 45 20 Q20 -5 0 -15 Q-20 -5 -45 20 Z"/>`;
+  wood += `<path d="M-45 0 C-48 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 48 ${T * .5} 45 0 A45 45 0 0 0 -45 0 Z"/>`; // sides start at the joint's widest point: smooth, no notch
   wood += `<circle cx="0" cy="0" r="${TRUNK_W / 2}"/>`;
   light += `<path d="M-30 25 C-34 ${T * .5} -38 ${T - 40} -60 ${T - 5} L-38 ${T - 5} C-22 ${T - 40} -18 ${T * .5} -14 25 Z"/>`;
   let ridges = '';
@@ -426,6 +431,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const k1 = p === fork ? [0, -c.r * 0.45] : polar(m, p.a), k2 = polar(m, c.a), bx = c.bx || 0, by = c.by || 0; // bx/by = user bend
     const P = [[p.x, p.y], [k1[0] + p.sx + bx, k1[1] + p.sy + by], [k2[0] + c.sx + bx, k2[1] + c.sy + by], [c.x, c.y]];
     c.P = P; c.mx = undefined; // bend handle position is picked in drawHandles, clear of the name
+    const ex2 = P[3][0] - P[2][0], ey2 = P[3][1] - P[2][1];
+    c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
     const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
     wood += `<path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/>`;
     if (hasCanopy && !live) { // leaf bunches on short twigs along both sides of the branch, angled forward
@@ -489,16 +496,16 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   fan.forEach(n => {
     if (n.d === 0 || !n.leaf) return;
     const noText = live && !liveKeep.has(n); // while dragging, other leaves keep their shape but skip text (fast)
-    const [lx, ly] = at(n, LEAF / 2, n.a), fs = Math.min(16, 130 / Math.max(n.name.length, 1)) // shrinks only for long names so they stay inside the leaf;
-    s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-n.a / DEG}) scale(${LEAF_S})">
-      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(n.a) * 2.5 - Math.sin(n.a) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(n.a) * 2.5 + Math.cos(n.a) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
-      <path d="M-60 4 Q-53 1 -46 0" stroke="#6b4a22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    const la = n.la ?? n.a, [lx, ly] = at(n, LEAF / 2, la), fs = Math.min(16, 130 / Math.max(n.name.length, 1)) // shrinks only for long names so they stay inside the leaf;
+    s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-la / DEG}) scale(${LEAF_S})">
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(la) * 2.5 - Math.sin(la) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(la) * 2.5 + Math.cos(la) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
+      <path d="M-60 0 L-46 0" stroke="#6b4a22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
       <path d="M-46 0 C-30 -19 10 -24 52 -3 Q2 -4 -46 0Z" fill="url(#lfu)"/>
       <path d="M-46 0 Q2 -4 52 -3 C16 18 -28 17 -46 0Z" fill="url(#lfd)"/>
       <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="#4f8a2f" stroke-opacity=".8" stroke-width="1"/>
       <path d="M-46 0 Q2 -4 52 -3" stroke="#5f9a3c" stroke-width="1.6" fill="none"/>
       <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="#7fb257" stroke-opacity=".5" stroke-width=".8" fill="none"/>
-      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(n.a) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e8f7d2" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}</text>`}</g>`;
+      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(la) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e8f7d2" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}</text>`}</g>`;
   });
   // ancestors written up the trunk, eldest at the bottom
   trunk.forEach((n, k) => {
@@ -536,7 +543,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
 function update() {
   const now = ser();
   if (now !== last) { past.push(last); if (past.length > 100) past.shift(); future = []; last = now; }
-  save(); saveHist(); render(); syncUndo();
+  save(); saveHist(); render(); syncUndo(); scheduleSync();
 }
 
 // ---- inline editor panel (no browser pop-ups; Undo covers mistakes) ----
@@ -549,62 +556,70 @@ function showMenu(x, y, mode = '') {
 }
 function openMenu(n, x, y) {
   if (viewKey) return;
-  const canLeaf = !n.children.length && n !== root;
+  const oldParent = n.par || null, isLeaf = n.leaf, canLeaf = !n.children.length && n !== root;
   // "Move under": re-attach this whole branch to another person (e.g. a forgotten generation added later).
-  const parentOf = new Map(); nodes.forEach(p => p.children.forEach(c => parentOf.set(c, p)));
-  const mine = new Set(all(n)), oldParent = parentOf.get(n);
-  const targets = n === root ? [] : nodes.filter(p => !mine.has(p) && p !== oldParent && !p.leaf);
+  const mine = new Set(all(n)), targets = n === root ? [] : nodes.filter(p => !mine.has(p) && p !== oldParent && !p.leaf);
   const sibs = oldParent ? oldParent.children : []; // eldest first = leftmost branch
+  const shaped = ['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n);
   menu.innerHTML = `
+    <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · son of ${esc(oldParent.name || '?')}</small>` : ''}</b>
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
-    <div id="mAddRow" class="r" ${n.leaf ? 'hidden' : ''}>Add <input id="mCount" type="number" min="1" max="50" value="1"> children <button id="mAdd">Add</button></div>
-    <div id="mKids"></div>
-    ${sibs.length > 1 ? `<label class="r">Birth order <select id="mOrder" style="flex:0 1 auto">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' (eldest)' : ''}</option>`).join('')}</select> of ${sibs.length} brothers</label>` : ''}
-    ${targets.length ? `<label class="f">Move under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
-    ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${n.leaf ? 'checked' : ''}> 🍃 Leaf (last generation)</label>` : ''}
-    <div class="r end">${n !== root ? '<button id="mDel" title="Removes everyone below too (Undo brings it back)">🗑 Remove</button>' : ''}${['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n) ? '<button id="mShape" title="Put this branch back to its automatic shape">↺ Reset shape</button>' : ''}<span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
+    <div id="mSons" class="f">Sons${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
+      <div id="mKids"></div>
+      <button id="mAdd" type="button" style="align-self:flex-start">+ Add a son</button></div>
+    ${sibs.length > 1 ? `<label class="r"><span style="white-space:nowrap">Birth order</span> <select id="mOrder" style="flex:0 1 auto">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' (eldest)' : ''}</option>`).join('')}</select><small>of ${sibs.length} brothers · eldest is leftmost</small></label>` : ''}
+    ${targets.length || canLeaf || n !== root || shaped ? `<details><summary>More options</summary><div class="more" style="align-items:stretch">
+      ${targets.length ? `<label class="f">Move him under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
+      ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${isLeaf ? 'checked' : ''}> 🍃 Show as a leaf (youngest generation, no sons)</label>` : ''}
+      ${shaped ? '<button id="mShape" type="button" style="align-self:flex-start">↺ Undo my bending of this branch</button>' : ''}
+      ${n !== root ? '<button id="mDel" type="button" style="align-self:flex-start">🗑 Remove him and everyone below</button>' : ''}
+    </div></details>` : ''}
+    <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
   const $ = id => document.getElementById(id), kids = $('mKids');
+  const addBox = () => { // one tap = one more son's name box (✕ removes it again)
+    kids.insertAdjacentHTML('beforeend', `<span class="pick"><input placeholder="Son's name"><button type="button" title="Remove">✕</button></span>`);
+    const row = kids.lastElementChild; row.querySelector('button').onclick = () => row.remove();
+    if ($('mLeaf')) $('mLeaf').checked = false; // a person with sons is a branch, not a leaf
+    row.querySelector('input').focus();
+  };
   const save = () => {
     n.name = $('mName').value.trim();
-    const names = [...kids.querySelectorAll('input')].map(i => i.value.trim());
-    if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name })); }
+    const names = [...kids.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
+    if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name, leaf: true })); } // new sons are the youngest generation: leaves
     else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
     if ($('mOrder')) { const k = +$('mOrder').value; if (sibs[k] !== n) { sibs.splice(sibs.indexOf(n), 1); sibs.splice(k, 0, n); } } // branches swap sides to match
-    const to = moveTo;
-    if (to) {
+    if (moveTo) {
       oldParent.children = oldParent.children.filter(c => c !== n);
-      to.children.push(n); to.leaf = false;
+      moveTo.children.push(n); moveTo.leaf = false;
       for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; // old hand-bent shape doesn't fit the new spot
     }
     closeMenu(); update();
   };
-  $('mAdd').onclick = () => {
-    const k = Math.max(1, Math.min(50, parseInt($('mCount').value) || 1));
-    const old = [...kids.querySelectorAll('input')].map(i => i.value); // keep names already typed
-    kids.innerHTML = Array.from({ length: k }, (_, i) => `<input placeholder="Child ${i + 1} name" value="${esc(old[i] || '')}">`).join('');
-    kids.querySelector('input').focus();
-  };
-  $('mCount').oninput = () => { if (parseInt($('mCount').value) > 0) { $('mAdd').click(); $('mCount').focus(); } }; // boxes follow the number
-  if ($('mLeaf')) $('mLeaf').onchange = () => { $('mAddRow').hidden = $('mLeaf').checked; if ($('mLeaf').checked) kids.innerHTML = ''; };
+  $('mAdd').onclick = addBox;
+  if ($('mLeaf')) $('mLeaf').onchange = () => { if ($('mLeaf').checked) kids.innerHTML = ''; };
   let moveTo = null;
   if ($('mMoveQ')) attachPicker($('mMoveQ'), $('mMoveS'), $('mMoveX'), () => targets, p => { moveTo = p; });
   if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
-  if ($('mDel')) $('mDel').onclick = () => { for (const p of nodes) p.children = p.children.filter(c => c !== n); closeMenu(); update(); };
+  if ($('mDel')) $('mDel').onclick = () => { // two taps, so it can't happen by accident (Undo also brings him back)
+    const b = $('mDel');
+    if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = `⚠️ Tap again to remove ${n.name || 'him'}${n.children.length ? ` and ${all(n).length - 1} people below` : ''}`; return; }
+    for (const p of nodes) p.children = p.children.filter(c => c !== n); closeMenu(); update();
+  };
   $('mClose').onclick = closeMenu;
   $('mSave').onclick = save;
-  // Enter: next child box, or save; Esc: cancel
+  // Enter: in a son's box → another box (or save if it's empty); elsewhere → save. Esc: cancel
   menu.onkeydown = e => {
     if (e.isComposing || e.keyCode === 229) return; // IME (Gujarati/Indic typing) is choosing a word
     if (e.key === 'Escape') return closeMenu();
-    if (e.key !== 'Enter') return;
+    if (e.key !== 'Enter' || e.target.id === 'mMoveQ') return;
     e.preventDefault();
-    if (e.target.id === 'mCount') return $('mAdd').click();
-    const next = e.target.parentElement === kids && e.target.nextElementSibling;
-    next ? next.focus() : save();
+    if (kids.contains(e.target) && e.target.value.trim()) return addBox();
+    save();
   };
   showMenu(x, y);
   $('mName').focus(); $('mName').select();
 }
+
 function openTitle(x, y) {
   if (viewKey) return;
   menu.innerHTML = `
@@ -635,47 +650,135 @@ async function snapshot() {
   finally { URL.revokeObjectURL(url); }
   return c.toDataURL('image/jpeg', 0.82);
 }
-// Share: upload a read-only copy under a short name. Each link has its own secret, kept in this browser (and carried by
-// the private edit link), so only you can update or delete it. Once made, Share opens straight to "your link".
-function openShare(x, y, note) {
-  const secrets = JSON.parse(localStorage.getItem('shareSecrets') || '{}');
-  const secretOf = key => secrets[key] || localStorage.getItem('shareSecret'); // 'shareSecret' = links made before per-link secrets
-  const $ = id => document.getElementById(id);
-  const upload = async (key, btn, secret) => {
-    btn.disabled = true; $('sMsg').textContent = 'Saving…';
-    try {
-      const tree = ser(), image = await snapshot().catch(() => undefined); // no picture (e.g. browser refused) = plain preview
-      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret, image }) });
-      const res = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(res.error || 'Could not save the link');
-      secrets[res.key] = secret; localStorage.setItem('shareSecrets', JSON.stringify(secrets));
-      localStorage.setItem('shareKey', res.key); localStorage.setItem('shareSaved', tree);
-      linkView('✅ Saved. Family sees your latest tree.');
-    } catch (err) {
-      $('sMsg').textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
-      btn.disabled = false;
+// ---- share link: a read-only copy at /s/<name>. Each link has its own secret, kept in this browser (and in the
+// private edit link), so only you can change it. Once a link exists, edits reach it automatically a few seconds
+// after you stop; the server keeps the last 10 editing-session versions. "shareBase" = the server's save time this
+// device last saw, so edits made meanwhile on another device are never silently overwritten.
+const secretsOf = () => JSON.parse(localStorage.getItem('shareSecrets') || '{}');
+const secretOf = key => secretsOf()[key] || localStorage.getItem('shareSecret'); // 'shareSecret' = links made before per-link secrets
+let syncTimer = null, syncing = false, syncState = '';
+async function pushShare(key, secret, opts = {}) {
+  const tree = ser(), image = await snapshot().catch(() => undefined); // no picture (browser refused) = plain preview
+  const base = +localStorage.getItem('shareBase') || undefined;
+  const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret, image, base: key === localStorage.getItem('shareKey') ? base : undefined, ...opts }) });
+  const res = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(res.error || 'Could not save the link'), { status: r.status });
+  localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), [res.key]: secret }));
+  localStorage.setItem('shareKey', res.key); localStorage.setItem('shareSaved', tree); localStorage.setItem('shareBase', res.savedAt);
+  return res.key;
+}
+const STATUS = { // header chip / Share box line
+  pending: ['● Saving soon', '⟳ Saving your latest changes…'], saving: ['⟳ Saving…', '⟳ Saving your latest changes…'],
+  ok: ['✓ Saved to link', '✅ Family sees your changes automatically.'],
+  err: ['⚠️ Not saved', '⚠️ Couldn’t save (no internet?). It will keep trying.'],
+  changed: ['⚠️ Changed elsewhere', '⚠️ This link was changed on another device. <button id="sLoad" class="primary">Load latest</button> <button id="sMine">Keep mine</button>'],
+};
+function setSync(st) {
+  syncState = st;
+  const chip = document.getElementById('syncStat'); chip.textContent = STATUS[st]?.[0] || ''; chip.dataset.st = st;
+  const line = document.getElementById('sStatus');
+  if (line) { line.innerHTML = STATUS[st]?.[1] || ''; wireChanged(); }
+}
+function scheduleSync(delay = 4000) {
+  const key = localStorage.getItem('shareKey');
+  if (viewKey || !key || !secretOf(key)) return setSync('');
+  clearTimeout(syncTimer);
+  if (syncState === 'changed') return; // waiting for "Load latest" / "Keep mine"
+  if (ser() === localStorage.getItem('shareSaved')) return setSync('ok');
+  setSync('pending'); syncTimer = setTimeout(runSync, delay);
+}
+async function runSync(opts) {
+  const key = localStorage.getItem('shareKey');
+  if (!key) return;
+  if (syncing) { syncTimer = setTimeout(runSync, 1500); return; }
+  if (!opts && ser() === localStorage.getItem('shareSaved')) return setSync('ok'); // nothing new to send
+  syncing = true; setSync('saving');
+  try { await pushShare(key, secretOf(key), opts); syncState = ''; scheduleSync(); }
+  catch (err) { if (err.status === 409 && err.message === 'changed') setSync('changed'); else { setSync('err'); syncTimer = setTimeout(runSync, 30000); } }
+  finally { syncing = false; }
+}
+async function loadLatest() { // take the link's current tree from the server (edited on another device)
+  const key = localStorage.getItem('shareKey');
+  const r = await fetch('/api/share/' + key, { cache: 'no-store' });
+  if (!r.ok) return setSync('err');
+  root = clean(await r.json()); update(); fit();
+  localStorage.setItem('shareSaved', ser()); localStorage.setItem('shareBase', r.headers.get('x-saved-at') || 0);
+  syncState = ''; scheduleSync();
+}
+function wireChanged() {
+  const l = document.getElementById('sLoad'), m = document.getElementById('sMine');
+  if (l) l.onclick = loadLatest;
+  if (m) m.onclick = () => { syncState = ''; runSync({ force: true }); };
+}
+addEventListener('online', () => { if (syncState === 'err') runSync(); });
+// on opening the editor: if the link was changed on another device meanwhile, take it (or ask, if this device has unsaved edits too)
+async function checkLatest() {
+  const key = localStorage.getItem('shareKey'), seen = localStorage.getItem('shareBase');
+  try {
+    const r = await fetch('/api/share/' + key, { cache: 'no-store' });
+    if (r.status === 404) { ['shareKey', 'shareSaved', 'shareBase'].forEach(k => localStorage.removeItem(k)); return setSync(''); } // link was deleted
+    const at = r.headers.get('x-saved-at');
+    if (seen && at && at !== seen) {
+      if (ser() !== localStorage.getItem('shareSaved')) return setSync('changed');
+      root = clean(await r.json()); update(); fit();
+      localStorage.setItem('shareSaved', ser()); localStorage.setItem('shareBase', at);
     }
-  };
+  } catch { /* offline: just try to save later */ }
+  scheduleSync(1000);
+}
+// starting a different tree (Reset / Test data) unlinks it, so it never overwrites the shared family tree
+function startOver(tree) {
+  localStorage.removeItem('shareKey'); localStorage.removeItem('shareSaved'); localStorage.removeItem('shareBase');
+  clearTimeout(syncTimer); setSync('');
+  root = tree; update(); fit();
+}
+const when = t => {
+  const d = new Date(t), today = d.toDateString() === new Date().toDateString();
+  return `${today ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
+};
+function openShare(x, y, note) {
+  const $ = id => document.getElementById(id), err = e => e.message === 'Failed to fetch' ? 'No internet connection' : e.message;
   const linkView = note => {
-    const key = localStorage.getItem('shareKey'), url = `${location.origin}/s/${key}`, upToDate = localStorage.getItem('shareSaved') === ser();
+    const key = localStorage.getItem('shareKey'), url = `${location.origin}/s/${key}`;
     const editUrl = `${location.origin}/e/${key}#${encodeURIComponent(secretOf(key) || '')}`;
     menu.innerHTML = `
-      <b>🔗 Your share link</b>
-      <input id="sUrl" readonly value="${esc(url)}">
-      <div class="r"><button id="sCopy">📋 Copy</button>${navigator.share ? '<button id="sSend">📤 Send…</button>' : ''}<a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a></div>
-      <small id="sMsg">${note || (upToDate ? '✅ Family sees your latest tree.' : '⚠️ You changed the tree after saving this link. Tap <b>Update link</b> so family sees the changes.')}</small>
-      <div class="r end"><button id="sNew" title="Make a separate link with a different name (this one keeps working)">Other name</button><span style="flex:1"></span><button id="mClose">Close</button><button id="sUpd" class="primary" ${upToDate ? 'disabled' : ''}>Update link</button></div>
-      <details><summary>🔑 Private edit link (only for you)</summary>
-        <small>Open it on any phone or computer to keep editing this tree there. Keep it to yourself: anyone with it can change or delete your shared tree.</small>
-        <div class="r"><button id="sEdit">📋 Copy edit link</button></div></details>
-      <div class="r"><button id="sDel" title="Remove this link: anyone opening it will see 'Link not found'">🗑 Delete link</button></div>`;
+      <b>🔗 Share with family</b>
+      <span class="pick"><input id="sUrl" readonly value="${esc(url)}"><button id="sCopy">📋 Copy</button></span>
+      ${navigator.share ? '<button id="sSend" class="primary">📤 Send to family (WhatsApp…)</button>' : ''}
+      <small id="sStatus"></small>
+      <small id="sMsg">${note || ''}</small>
+      <details><summary>More options</summary><div class="more">
+        <a href="${esc(url)}" target="_blank" rel="noopener">Open the link ↗</a>
+        <button id="sEdit">🔑 Copy my private edit link</button>
+        <small>Only for you: opens this tree for editing on any phone or computer. Don't share it.</small>
+        <button id="sVer">↩ Restore a previous version</button><div id="sVers" class="sugg"></div>
+        <button id="sNew">✏️ Use a different link name</button>
+        <button id="sDel">🗑 Delete this link</button>
+      </div></details>
+      <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button></div>`;
+    setSync(syncState || (ser() === localStorage.getItem('shareSaved') ? 'ok' : 'pending'));
     $('mClose').onclick = closeMenu;
     $('sUrl').onfocus = e => e.target.select();
-    $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Copied!', () => $('sUrl').select());
+    $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Link copied', () => $('sUrl').select());
     if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
-    $('sUpd').onclick = () => upload(key, $('sUpd'), secretOf(key));
-    $('sEdit').onclick = () => navigator.clipboard.writeText(editUrl).then(() => $('sMsg').textContent = '🔑 Edit link copied. Save it somewhere private (e.g. WhatsApp "Message yourself").', () => $('sMsg').textContent = editUrl);
+    $('sEdit').onclick = () => navigator.clipboard.writeText(editUrl).then(() => $('sMsg').textContent = '🔑 Edit link copied. Keep it private (e.g. WhatsApp "Message yourself").', () => $('sMsg').textContent = editUrl);
     $('sNew').onclick = () => nameView();
+    $('sVer').onclick = async () => {
+      const box = $('sVers'); box.innerHTML = '<small>Loading…</small>';
+      try {
+        const r = await fetch(`/api/share/${key}/versions`, { headers: { 'x-edit-secret': secretOf(key) } });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not load versions');
+        const vers = await r.json();
+        box.innerHTML = vers.length ? vers.map((v, k) => `<button data-k="${k}">${when(v.at)} <small>· ${v.people} people</small></button>`).join('')
+          : '<small>No earlier versions yet. One is kept each time you come back to edit after a break.</small>';
+        box.querySelectorAll('button').forEach(b => b.onclick = async () => {
+          if (!b.dataset.armed) { b.dataset.armed = 1; b.innerHTML = '↩ Tap again to restore this version <small>(today’s tree is kept as a version too)</small>'; return; }
+          root = clean(JSON.parse(vers[+b.dataset.k].tree)); update(); fit(); clearTimeout(syncTimer);
+          try { await pushShare(key, secretOf(key), { snapshot: true, force: true }); syncState = ''; scheduleSync(); linkView('↩ Restored. Family sees this version now.'); }
+          catch (e) { $('sMsg').textContent = err(e); }
+        });
+      } catch (e) { box.innerHTML = `<small>${esc(err(e))}</small>`; }
+    };
     $('sDel').onclick = async () => {
       const btn = $('sDel');
       if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = '⚠️ Tap again to delete for everyone'; return; }
@@ -683,23 +786,28 @@ function openShare(x, y, note) {
       try {
         const r = await fetch('/api/share/' + key, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: secretOf(key) }) });
         if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || 'Could not delete the link'); // 404 = already gone
-        delete secrets[key]; localStorage.setItem('shareSecrets', JSON.stringify(secrets));
-        localStorage.removeItem('shareKey'); localStorage.removeItem('shareSaved');
+        const sec = secretsOf(); delete sec[key]; localStorage.setItem('shareSecrets', JSON.stringify(sec));
+        ['shareKey', 'shareSaved', 'shareBase'].forEach(k => localStorage.removeItem(k)); clearTimeout(syncTimer); setSync('');
         nameView(); $('sMsg').textContent = '🗑 Link deleted. You can make a new one here.';
-      } catch (err) {
-        $('sMsg').textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
-        btn.disabled = false;
-      }
+      } catch (e) { $('sMsg').textContent = err(e); btn.disabled = false; }
     };
     menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
   };
   const nameView = () => {
     menu.innerHTML = `
-      <b>🔗 Share a read-only copy</b>
+      <b>🔗 Share with family</b>
       <label class="f">Link name<input id="sKey" placeholder="e.g. radadiya (blank = random)" autocapitalize="off"></label>
-      <small id="sMsg">Viewers can look, zoom and print, but not edit.</small>
+      <small id="sMsg">Family can look, zoom and print, but not edit. After this, your changes reach them automatically.</small>
       <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="mSave" class="primary">Create link</button></div>`;
-    const create = () => { const k = $('sKey').value.trim().toLowerCase(); upload(k, $('mSave'), secrets[k] || crypto.randomUUID()); };
+    const create = async () => {
+      const k = $('sKey').value.trim().toLowerCase();
+      $('mSave').disabled = true; $('sMsg').textContent = 'Creating…';
+      try {
+        localStorage.removeItem('shareBase'); // a fresh link: nothing to compare with
+        await pushShare(k, secretsOf()[k] || crypto.randomUUID());
+        syncState = ''; scheduleSync(); linkView('✅ Link created.');
+      } catch (e) { $('sMsg').textContent = err(e); $('mSave').disabled = false; }
+    };
     $('mClose').onclick = closeMenu;
     $('mSave').onclick = create;
     menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
@@ -887,7 +995,7 @@ function resetShapes() {
 // ---- find a person & "how are we related?" ----
 // spot = where a person sits on the drawing (group coords): leaf centre, branch end, or name on the trunk
 const spot = n => n.fan && n !== geo.fork
-  ? (n.leaf ? [n.x + LEAF / 2 * Math.cos(n.a), n.y - LEAF / 2 * Math.sin(n.a)] : [n.x, n.y])
+  ? (n.leaf ? [n.x + LEAF / 2 * Math.cos(n.la ?? n.a), n.y - LEAF / 2 * Math.sin(n.la ?? n.a)] : [n.x, n.y])
   : [0, 32 + (geo.trunk.length - 1 - geo.trunk.indexOf(n)) * 34];
 const who = n => (n.name || '(no name)') + (n.par ? ` (${n.par.name || '?'})` : '');
 let hl = null; // { a, b?, lca? } people to light up
@@ -1135,7 +1243,7 @@ const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; return true; })
   .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
 const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
-  .then(r => { if (!r.ok || r.headers.get('x-owner') !== '1') throw 0; return r.json(); })
+  .then(r => { if (!r.ok || r.headers.get('x-owner') !== '1') throw 0; localStorage.setItem('shareBase', r.headers.get('x-saved-at') || 0); return r.json(); })
   .then(t => {
     root = clean(t); update(); // Undo brings back what was on this device before
     localStorage.setItem('shareSecrets', JSON.stringify({ ...JSON.parse(localStorage.getItem('shareSecrets') || '{}'), [editKey]: editSecret }));
@@ -1145,9 +1253,9 @@ const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-se
   .finally(() => history.replaceState(null, '', '/')); // keep the secret out of the address bar
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
-  if (viewKey && ok) grow(); // shared link: the tree grows in front of them as soon as the loader lifts
+  if (!viewKey && !editKey && localStorage.getItem('shareKey')) checkLatest();
   if (!editKey) return;
-  if (ok) return openShare(innerWidth / 2 - 135, 70, `✅ Opened your tree “${esc(editKey)}”. Edit it here, then tap <b>Update link</b> so family sees the changes.`);
+  if (ok) return openShare(innerWidth / 2 - 135, 70, `✅ Opened your tree “${esc(editKey)}”. Changes you make here reach family automatically.`);
   menu.innerHTML = `<b>⚠️ This edit link doesn't work</b><small>It may have been deleted, or only part of it was copied. The tree on this device is unchanged.</small><div class="r end"><button id="mClose" class="primary">OK</button></div>`;
   document.getElementById('mClose').onclick = closeMenu;
   showMenu(innerWidth / 2 - 135, 70);
