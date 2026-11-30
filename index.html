@@ -2,6 +2,7 @@
 <html lang="gu">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Family Tree</title>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
@@ -20,7 +21,18 @@
   #folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
   #handles circle { cursor: move; }
   #svg.shaping textPath { cursor: ew-resize; }
-  header button.on { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  header button { font: 600 13px/1 system-ui, -apple-system, 'Noto Serif Gujarati', sans-serif; color: #4a2c12; background: #fffaf2;
+    border: 1px solid #d6b896; border-radius: 999px; padding: 7px 13px; box-shadow: 0 1px 2px #6b3e1e22; transition: background .15s, box-shadow .15s, transform .05s; white-space: nowrap; }
+  header button:hover:not(:disabled) { background: #fff0d9; border-color: #b8895c; box-shadow: 0 2px 6px #6b3e1e33; }
+  header button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+  header button:disabled { opacity: .4; cursor: default; box-shadow: none; }
+  header button.on, header button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  header button.on:hover, header button.primary:hover { background: #7d4a25 !important; }
+  header .seg { display: inline-flex; flex: none; }
+  header .seg button { border-radius: 0; margin-left: -1px; min-width: 36px; }
+  header .seg button:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+  header .seg button:last-child { border-radius: 0 999px 999px 0; }
+  header .sep { width: 1px; height: 22px; background: #d6b896; flex: none; }
   svg [data-i] { cursor: pointer; }
   /* hover: branch names go warm cream, leaf names a deeper green (orange clashed with the leaves) */
   svg [data-i]:hover textPath { fill: #ffe9a8; }
@@ -34,6 +46,15 @@
   #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
   #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
   #menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  /* phone: one scrollable row of buttons, editor pinned at the top (clear of the keyboard) */
+  @media (max-width: 700px) {
+    header { padding: 6px 8px; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    header h1 { font-size: 16px; white-space: nowrap; }
+    header small { display: none; }
+    header button { flex: none; padding: 6px 9px; }
+    #menu { left: 8px !important; right: 8px; top: 8px !important; width: auto; max-height: 55vh; }
+    #menu input:not([type=checkbox]) { font-size: 16px; } /* iOS zooms into inputs under 16px */
+  }
   @media print {
     @page { size: A4 landscape; margin: 8mm; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -56,12 +77,12 @@
   <button id="resetShapes" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
   <button id="undoBtn" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
   <button id="redoBtn" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
-  <button onclick="root=fresh();update();fit()">Reset</button>
-  <button onclick="root=sample();update();fit()">Test data</button>
-  <button onclick="zoomBy(1/1.25)">−</button>
-  <button onclick="fit()">Fit</button>
-  <button onclick="zoomBy(1.25)">+</button>
-  <button onclick="print()">Print / PDF</button>
+  <span class="sep"></span>
+  <button onclick="root=fresh();update();fit()" title="Start a new, empty tree (Undo brings it back)">Reset</button>
+  <button onclick="root=sample();update();fit()" title="Load the Radadiya family tree">Test data</button>
+  <span class="sep"></span>
+  <span class="seg"><button onclick="zoomBy(1/1.25)" title="Zoom out">−</button><button onclick="fit()" title="Fit the whole tree on screen">Fit</button><button onclick="zoomBy(1.25)" title="Zoom in">+</button></span>
+  <button class="primary" onclick="print()" title="Print or save as PDF (A4 landscape)">🖨 Print / PDF</button>
 </header>
 <div id="scroll"><div id="wrap"><canvas id="folc"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
 <div id="menu"></div>
@@ -72,7 +93,7 @@
 const R0 = 200, RING = 110, LEAF_S = 1.2, LEAF = 92 * LEAF_S, A0 = 200, A1 = -20, DEG = Math.PI / 180;
 const fresh = () => ({ name: '', leaf: false, children: [] });
 // Test data: the family tree as entered and shaped in the app (incl. hand-bent branches).
-const SAMPLE = {"name":"ગોવિંદબાપા","leaf":false,"children":[{"name":"વસતાબાપા","leaf":false,"children":[{"name":"હિરજીબાપા","leaf":false,"children":[{"name":"નરશીબાપા","leaf":false,"children":[{"name":"પ્રેમજીબાપા","leaf":false,"children":[{"name":"ગોબરબાપા","leaf":false,"children":[{"name":"કરશનબાપા","leaf":false,"children":[{"name":"પરશોતમભાઈ","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]},{"name":"હસમુખભાઈ","leaf":false,"children":[{"name":"તીર્થ","leaf":true,"children":[]}]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"વિપુલ","leaf":false,"children":[{"name":"વિશ્વ","leaf":true,"children":[]}]},{"name":"વિજય","leaf":true,"children":[]}]},{"name":"ચંદુભાઈ","leaf":false,"children":[{"name":"વિરલ","leaf":true,"children":[]},{"name":"જેમિસ","leaf":true,"children":[]}]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]}]}]},{"name":"માધાબાપા","leaf":false,"children":[{"name":"ખોડાબાપા","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"કાળુભાઈ","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":true,"children":[]},{"name":"ચતુરભાઈ","leaf":false,"children":[{"name":"હરેશ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]},{"name":"મહેશ","leaf":false,"children":[{"name":"પ્રિત","leaf":true,"children":[]},{"name":"એલીશ","leaf":true,"children":[]}]}]},{"name":"જયસુખભાઈ","leaf":false,"children":[{"name":"નરેશ","leaf":true,"children":[]},{"name":"દિલીપ","leaf":true,"children":[]}]}]},{"name":"બાબુબાપા","leaf":false,"children":[{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"સંજયભાઈ","leaf":true,"children":[]},{"name":"જગદીશભાઈ","leaf":false,"children":[{"name":"હર્ષિલ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"દિલીપ","leaf":true,"children":[]},{"name":"મિલન","leaf":true,"children":[]}]}]},{"name":"છગનબાપા","leaf":false,"children":[{"name":"ઉકાભાઈ","leaf":false,"children":[{"name":"દર્શક","leaf":true,"children":[]}]}]},{"name":"નનુબાપા","leaf":false,"children":[{"name":"રમણીકભાઈ","leaf":false,"children":[{"name":"નિલેશ","leaf":true,"children":[]},{"name":"કેતન","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":false,"children":[{"name":"પ્રશાંત","leaf":true,"children":[]},{"name":"અવધીશ","leaf":true,"children":[]}]}]}]}]},{"name":"બેચરબાપા","leaf":false,"children":[{"name":"વલ્લભબાપા","leaf":false,"children":[{"name":"લાલજીભાઈ","leaf":false,"children":[{"name":"ભરતભાઈ","leaf":true,"children":[]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"દિપ","leaf":true,"children":[]},{"name":"અખિલ","leaf":true,"children":[]}]}],"lt":0.701},{"name":"બાલુભાઈ","leaf":false,"children":[{"name":"ધર્મેશભાઈ","leaf":false,"children":[{"name":"દર્શિત","leaf":true,"children":[]}]}],"lt":0.693},{"name":"મધુભાઈ","leaf":false,"children":[{"name":"રાજેશભાઈ","leaf":false,"children":[{"name":"ઉપાંગ","leaf":true,"children":[]}],"lt":0.651},{"name":"મનિષભાઈ","leaf":false,"children":[],"ox":33.74228323599263,"oy":-86.50294429590839,"lt":0.662}],"lt":0.737},{"name":"ઘનશ્યામભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"નિરવ","leaf":true,"children":[]}],"lt":0.7}]},{"name":"કાળાબાપા","leaf":false,"children":[{"name":"આંબાભાઈ","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"હયાન","leaf":true,"children":[]}]}],"ox":-5.75,"oy":-3.25,"bx":-8.5,"lt":0.779},{"name":"રજનીભાઈ","leaf":false,"children":[{"name":"શ્વેત","leaf":true,"children":[]}],"ox":9.25,"oy":-8.75,"bx":7,"by":3.5,"lt":0.762}]}]}]},{"name":"ભગવાનબાપા","leaf":false,"children":[{"name":"રામજીબાપા","leaf":false,"children":[{"name":"વાલજીબાપા","leaf":false,"children":[{"name":"કનુભાઈ","leaf":false,"children":[{"name":"ભાવેશ","leaf":false,"children":[{"name":"આર્યન","leaf":true,"children":[]}]},{"name":"જયસુખ","leaf":true,"children":[]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"શરદ","leaf":true,"children":[]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"ભચલાલ","leaf":true,"children":[]},{"name":"નિલેશ","leaf":true,"children":[]}]},{"name":"પ્રવિણભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"દેવ","leaf":true,"children":[]}]},{"name":"પિયુષ","leaf":true,"children":[]}]}]}]}]},{"name":"ગલાબાપા","leaf":false,"children":[{"name":"દુદાબાપા","leaf":false,"children":[]},{"name":"લવાબાપા","leaf":false,"children":[{"name":"કડવાબાપા","leaf":false,"children":[{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"કલ્પેશભાઈ","leaf":false,"children":[{"name":"મીર","leaf":true,"children":[]}]}]},{"name":"મગનભાઈ","leaf":false,"children":[{"name":"મથુરભાઈ","leaf":false,"children":[{"name":"વિવાન","leaf":true,"children":[]}]},{"name":"ચિરાગભાઈ","leaf":false,"children":[{"name":"હિવાન","leaf":true,"children":[]}]}]},{"name":"ભરતભાઈ","leaf":false,"children":[{"name":"અંકુરભાઈ","leaf":true,"children":[]}]}]},{"name":"રાજાભાઈ","leaf":false,"children":[{"name":"મુકેશભાઈ","leaf":false,"children":[{"name":"અનુપ","leaf":true,"children":[]}]},{"name":"અશ્વિનભાઈ","leaf":true,"children":[]}]}]},{"name":"જીવાબાપા","leaf":false,"children":[{"name":"મઘાબાપા","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"નિકુંજ","leaf":true,"children":[]},{"name":"સાહિલ","leaf":true,"children":[]}],"ox":3.311839098848694,"oy":-10.266701206430952,"lt":0.707},{"name":"કિશોરભાઈ","leaf":false,"children":[{"name":"મયંક","leaf":true,"children":[]}],"ox":16.559195494243472,"oy":17.552747223898077,"lt":0.725}]}]}]}]}]}]}]};
+const SAMPLE = {"name":"ગોવિંદબાપા","leaf":false,"children":[{"name":"વસતાબાપા","leaf":false,"children":[{"name":"હિરજીબાપા","leaf":false,"children":[{"name":"નરશીબાપા","leaf":false,"children":[{"name":"પ્રેમજીબાપા","leaf":false,"children":[{"name":"ગોબરબાપા","leaf":false,"children":[{"name":"કરશનબાપા","leaf":false,"children":[{"name":"પરશોતમભાઈ","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]},{"name":"હસમુખભાઈ","leaf":false,"children":[{"name":"તીર્થ","leaf":true,"children":[]}]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"વિપુલ","leaf":false,"children":[{"name":"વિશ્વ","leaf":true,"children":[]}]},{"name":"વિજય","leaf":true,"children":[]}]},{"name":"ચંદુભાઈ","leaf":false,"children":[{"name":"વિરલ","leaf":true,"children":[]},{"name":"જેમિસ","leaf":true,"children":[]}]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]}]}]},{"name":"માધાબાપા","leaf":false,"children":[{"name":"ખોડાબાપા","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"કાળુભાઈ","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":true,"children":[]},{"name":"ચતુરભાઈ","leaf":false,"children":[{"name":"હરેશ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]},{"name":"મહેશ","leaf":false,"children":[{"name":"પ્રિત","leaf":true,"children":[]},{"name":"એલીશ","leaf":true,"children":[]}]}]},{"name":"જયસુખભાઈ","leaf":false,"children":[{"name":"નરેશ","leaf":true,"children":[]},{"name":"દિલીપ","leaf":true,"children":[]}]}]},{"name":"બાબુબાપા","leaf":false,"children":[{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"સંજયભાઈ","leaf":true,"children":[]},{"name":"જગદીશભાઈ","leaf":false,"children":[{"name":"હર્ષિલ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"દિલીપ","leaf":true,"children":[]},{"name":"મિલન","leaf":true,"children":[]}]}]},{"name":"છગનબાપા","leaf":false,"children":[{"name":"ઉકાભાઈ","leaf":false,"children":[{"name":"દર્શક","leaf":true,"children":[]}]}]},{"name":"નનુબાપા","leaf":false,"children":[{"name":"રમણીકભાઈ","leaf":false,"children":[{"name":"નિલેશ","leaf":true,"children":[]},{"name":"કેતન","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":false,"children":[{"name":"પ્રશાંત","leaf":true,"children":[]},{"name":"અવધીશ","leaf":true,"children":[]}]}]}]}]},{"name":"બેચરબાપા","leaf":false,"children":[{"name":"વલ્લભબાપા","leaf":false,"children":[{"name":"લાલજીભાઈ","leaf":false,"children":[{"name":"ભરતભાઈ","leaf":false,"children":[],"ox":-3.5521684057432688,"oy":-24.36630017217378},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"દિપ","leaf":true,"children":[]},{"name":"અખિલ","leaf":true,"children":[]}]}],"lt":0.701},{"name":"બાલુભાઈ","leaf":false,"children":[{"name":"ધર્મેશભાઈ","leaf":false,"children":[{"name":"દર્શિત","leaf":true,"children":[]}]}],"lt":0.693},{"name":"મધુભાઈ","leaf":false,"children":[{"name":"રાજેશભાઈ","leaf":false,"children":[{"name":"ઉપાંગ","leaf":true,"children":[]}],"lt":0.651},{"name":"મનિષભાઈ","leaf":false,"children":[],"ox":14.789047197507085,"oy":-40.973285128984166,"lt":0.662}],"lt":0.737},{"name":"ઘનશ્યામભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"નિરવ","leaf":true,"children":[]}],"lt":0.7}]},{"name":"કાળાબાપા","leaf":false,"children":[{"name":"આંબાભાઈ","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"હયાન","leaf":true,"children":[]}]}],"ox":-5.75,"oy":-3.25,"bx":-8.5,"lt":0.779},{"name":"રજનીભાઈ","leaf":false,"children":[{"name":"શ્વેત","leaf":true,"children":[]}],"ox":9.25,"oy":-8.75,"bx":7,"by":3.5,"lt":0.762}]}]}]},{"name":"ભગવાનબાપા","leaf":false,"children":[{"name":"રામજીબાપા","leaf":false,"children":[{"name":"વાલજીબાપા","leaf":false,"children":[{"name":"કનુભાઈ","leaf":false,"children":[{"name":"ભાવેશ","leaf":false,"children":[{"name":"આર્યન","leaf":true,"children":[]}]},{"name":"જયસુખ","leaf":true,"children":[]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"શરદ","leaf":true,"children":[]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"ભચલાલ","leaf":true,"children":[]},{"name":"નિલેશ","leaf":true,"children":[]}]},{"name":"પ્રવિણભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"દેવ","leaf":true,"children":[]}]},{"name":"પિયુષ","leaf":true,"children":[]}]}]}]}]},{"name":"ગલાબાપા","leaf":false,"children":[{"name":"દુદાબાપા","leaf":false,"children":[]},{"name":"લવાબાપા","leaf":false,"children":[{"name":"કડવાબાપા","leaf":false,"children":[{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"કલ્પેશભાઈ","leaf":false,"children":[{"name":"મીર","leaf":true,"children":[]}]}]},{"name":"મગનભાઈ","leaf":false,"children":[{"name":"મથુરભાઈ","leaf":false,"children":[{"name":"વિવાન","leaf":true,"children":[]}]},{"name":"ચિરાગભાઈ","leaf":false,"children":[{"name":"હિવાન","leaf":true,"children":[]}]}]},{"name":"ભરતભાઈ","leaf":false,"children":[{"name":"અંકુરભાઈ","leaf":true,"children":[]}]}],"bx":6.2270625166656295,"by":-3.151112003272194},{"name":"રાજાભાઈ","leaf":false,"children":[{"name":"મુકેશભાઈ","leaf":false,"children":[{"name":"અનુપ","leaf":true,"children":[]}]},{"name":"અશ્વિનભાઈ","leaf":true,"children":[]}],"bx":7.4809280460394785,"by":2.557040377318579}]},{"name":"જીવાબાપા","leaf":false,"children":[{"name":"મઘાબાપા","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"નિકુંજ","leaf":true,"children":[]},{"name":"સાહિલ","leaf":true,"children":[]}],"ox":3.311839098848694,"oy":-10.266701206430952,"lt":0.707},{"name":"કિશોરભાઈ","leaf":false,"children":[{"name":"મયંક","leaf":true,"children":[]}],"ox":16.559195494243472,"oy":17.552747223898077,"lt":0.725}]}]}]}]}]}]}]};
 const sample = () => structuredClone(SAMPLE);
 let root = JSON.parse(localStorage.getItem('familyTree') || 'null') || fresh();
 const ser = () => JSON.stringify(root, ['name', 'leaf', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
@@ -224,7 +245,9 @@ function render() {
 
   // a strip of sky above the tree is reserved for the family title, so it never covers branches or leaves
   const titleH = root.title === '' ? 0 : root.subtitle === '' ? 130 : 180;
-  const minX = Math.min(cx0, -160), maxX = Math.max(cx1, 160), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 30;
+  // small trees: make room for the whole title (≈42px per letter at 72px, 18px for the subtitle)
+  const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18) : 0;
+  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 30;
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
 
@@ -548,8 +571,16 @@ scroller.addEventListener('wheel', e => {
 }, { passive: false });
 let drag = null, dragMoved = false, shapeDrag = null, liveFrame = 0, labelDrag = null;
 scroller.addEventListener('dragstart', e => e.preventDefault());
-scroller.addEventListener('mousedown', e => {
+const touches = new Map(); let pinch = null; // pointerId -> [x, y]
+const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+scroller.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) { // second finger: pinch-zoom instead of whatever the first finger started
+    labelDrag = shapeDrag = drag = null; dragMoved = true;
+    pinch = { ...pinchState(), z, tx, ty };
+    return;
+  }
   e.preventDefault(); // no text selection / native drag of names, which would swallow the mouse moves
   getSelection().removeAllRanges();
   dragMoved = false;
@@ -569,7 +600,15 @@ scroller.addEventListener('mousedown', e => {
   }
   drag = { x: e.clientX, y: e.clientY, tx, ty };
 });
-addEventListener('mousemove', e => {
+addEventListener('pointermove', e => {
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch) {
+    if (touches.size < 2) return;
+    const s = pinchState(), r = scroller.getBoundingClientRect(), nz = Math.min(4, Math.max(0.05, pinch.z * s.d / pinch.d));
+    const mx = pinch.x - r.left, my = pinch.y - r.top; // pinch centre at the start, follows the fingers
+    tx = s.x - r.left - (mx - pinch.tx) * nz / pinch.z; ty = s.y - r.top - (my - pinch.ty) * nz / pinch.z; z = nz;
+    return applyZoom();
+  }
   const g = shapeDrag || drag || labelDrag;
   if (!g) return;
   if (!dragMoved && Math.abs(e.clientX - g.x) + Math.abs(e.clientY - g.y) > 4) {
@@ -597,7 +636,9 @@ addEventListener('mousemove', e => {
   tx = drag.tx + e.clientX - drag.x; ty = drag.ty + e.clientY - drag.y;
   applyZoom();
 });
-addEventListener('mouseup', () => {
+const pointerEnd = e => {
+  touches.delete(e.pointerId);
+  if (pinch) { if (!touches.size) pinch = null; return; }
   if (shapeDrag && dragMoved) {
     cancelAnimationFrame(liveFrame); liveFrame = 0;
     for (const k of ['ox', 'oy', 'bx', 'by']) if (Math.abs(shapeDrag.n[k] || 0) < 0.5) delete shapeDrag.n[k];
@@ -606,7 +647,9 @@ addEventListener('mouseup', () => {
   }
   if (labelDrag && dragMoved) update(); // saves the name's spot + Undo step
   labelDrag = null; shapeDrag = null; drag = null; dragcover.style.display = 'none';
-});
+};
+addEventListener('pointerup', pointerEnd);
+addEventListener('pointercancel', pointerEnd);
 
 // ---- shape mode: yellow dot = move a branch point (everyone below follows), white dot = bend the branch ----
 function drawHandles() {
@@ -649,7 +692,8 @@ function resetShapes() {
 // Print: CSS in @media print scales the tree to the paper (svg viewBox + canvas at 100%).
 
 
-addEventListener('resize', fit);
+let fitW = innerWidth;
+addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
 render(); fit(); syncUndo();
 document.fonts.ready.then(() => render());
 </script>
