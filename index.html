@@ -53,12 +53,11 @@
   #relCard { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92vw, 470px); box-sizing: border-box; z-index: 7;
     background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 12px; box-shadow: 0 6px 18px #0003; padding: 10px 40px 10px 14px; font-size: 14px; color: #3b2410; line-height: 1.5; }
   #relCard[hidden] { display: none; }
-  #meChip { font: 600 12px system-ui; color: #4a2c12; background: #fff3c4; border: 1px solid #e2c36a; border-radius: 999px; padding: 4px 6px 4px 10px; white-space: nowrap; }
-  #meChip[hidden], #meBtn[hidden] { display: none; }
-  #meBtn { background: #fff3c4 !important; border-color: #e2c36a !important; }
-  #meChip button { border: 0; background: none; cursor: pointer; font-weight: 700; color: #6b3e1e; padding: 0 2px; }
+  #meStatus[hidden], #meExit[hidden] { display: none; }
+  #meBtn { background: #fff3c4 !important; border-color: #e2c36a !important; min-height: 36px; }
+  #meExit { background: #6b3e1e; color: #fff; min-height: 36px; }
   button.me { margin-top: 6px; font: 600 13px system-ui; border: 1px solid #e2c36a; background: #fff3c4; color: #4a2c12; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
-  @media print { .tag, #meChip { display: none !important; } }
+  @media print { .tag, #meStatus { display: none !important; } }
   #relCard .term { color: #8a3b12; font-size: 1.1em; }
   #relCard > button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
   @media print { #relCard { display: none !important; } }
@@ -137,10 +136,11 @@
 <header>
   <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
   <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
-  <small class="viewonly">👁 Read-only copy · tap two people to see how they're related, or find yourself</small>
-  <span id="meChip" hidden>👤 Viewing as <b id="meName"></b> <button onclick="setMe(null)" title="Stop viewing as me">✕</button></span>
+  <small id="viewHint" class="viewonly">👁 Read-only copy · tap two people to see how they're related, or find yourself</small>
+  <small id="meStatus" hidden>👤 Viewing as <b id="meName"></b></small>
   <button class="viewonly" onclick="sendTree()" title="Send this family tree on WhatsApp">📤 Share</button>
   <button id="meBtn" onclick="openFindMe(event.clientX, event.clientY + 20); event.stopPropagation()" title="Pick yourself to see what you call everyone">👤 Find yourself</button>
+  <button id="meExit" onclick="setMe(null)" hidden aria-label="Back to normal view" title="Back to normal view">← Back</button>
   <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
   <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
   <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
@@ -228,34 +228,77 @@ const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f1
     <radialGradient id="mass"><stop offset="0" stop-color="#3f7f2f" stop-opacity=".35"/><stop offset=".75" stop-color="#4d8f37" stop-opacity=".25"/><stop offset="1" stop-color="#4d8f37" stop-opacity="0"/></radialGradient>
     <g id="ml"><path d="M0 0 C8 -6 22 -7 34 0 C22 5 8 5 0 0Z"/><path d="M0 0 C8 -6 22 -7 34 0Z" fill="#fff" fill-opacity=".14"/><path d="M1 0 L33 0" stroke="#000" stroke-opacity=".2" stroke-width=".7"/></g>`;
 
-// Background foliage (~7000 leaves) is painted once into a canvas behind the SVG: panning/zooming a bitmap is
-// cheap, while thousands of live SVG shapes made Chrome re-raster every frame. Repainted on each edit.
+// Draw decorative leaves directly: no temporary SVG document with thousands of <use> clones.
+// Keep family names as SVG text so phone backgrounds can use a smaller bitmap.
 let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
-// Loading screen stays up until the final tree (fonts + shared data) has its leaves painted, so the
-// stump -> branches -> leaves build-up is never seen.
 let treeReady = false;
 const painted = () => { if (treeReady) document.getElementById('loader').classList.add('done'); };
-setTimeout(() => { treeReady = true; painted(); }, 10000); // never stuck behind the loader
-let lastFol = null; // the latest leaves drawing, so a poster print can repaint it sharper
-function paintFoliage(content, ox, oy, sharp = 0) { // resolves once the leaves are on the canvas
-  lastFol = [content, ox, oy];
-  const c = document.getElementById('folc'), token = ++folToken;
+setTimeout(() => { treeReady = true; painted(); }, 10000);
+let lastFol = null, foliageCache = null, folPaint = null;
+const mangoOutline = new Path2D('M0 0 C8 -6 22 -7 34 0 C22 5 8 5 0 0Z');
+const mangoLight = new Path2D('M0 0 C8 -6 22 -7 34 0Z');
+const mangoVein = new Path2D('M1 0 L33 0');
+function paintFoliage(scene, ox, oy, sharp = 0) {
+  lastFol = [scene, ox, oy];
+  const c = document.getElementById('folc');
   c.style.width = W + 'px'; c.style.height = H + 'px';
-  if (!content) { c.width = c.height = 0; painted(); return Promise.resolve(); }
-  const k = sharp || Math.min(2, Math.sqrt(16e6 / (W * H))), cw = Math.round(W * k), ch = Math.round(H * k);
-  const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}"><defs>${FOL_DEFS}</defs><g transform="translate(${ox} ${oy})">${content}</g></svg>`;
-  const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
-  let done; const ready = new Promise(r => done = r);
-  img.onerror = () => done();
-  img.onload = () => {
-    URL.revokeObjectURL(url);
-    if (token !== folToken) return done(); // a newer render already started
+  if (!scene.length) { ++folToken; folPaint = null; c.width = c.height = 0; painted(); return Promise.resolve(); }
+  const phone = matchMedia('(pointer: coarse)').matches || innerWidth <= 700;
+  const budget = phone ? 4e6 : 16e6;
+  const k = sharp || Math.min(phone ? 1 : 2, Math.sqrt(budget / (W * H)), 8192 / W, 8192 / H);
+  const cw = Math.max(1, Math.floor(W * k)), ch = Math.max(1, Math.floor(H * k));
+  if (folPaint && folPaint.scene === scene && folPaint.ox === ox && folPaint.oy === oy &&
+      folPaint.cw === cw && folPaint.ch === ch && folPaint.w === W && folPaint.h === H) {
+    const cached = folPaint;
+    return cached.ready.then(() => { if (folPaint === cached) painted(); });
+  }
+  const token = ++folToken, w = W, h = H;
+  const entry = folPaint = { scene, ox, oy, cw, ch, w, h, ready: null };
+  entry.ready = (async () => {
     c.width = cw; c.height = ch;
-    c.getContext('2d').drawImage(img, 0, 0, cw, ch);
-    painted(); done();
-  };
-  img.src = url;
-  return ready;
+    const g = c.getContext('2d');
+    const sx = cw / w, sy = ch / h;
+    const baseTransform = () => g.setTransform(sx, 0, 0, sy, ox * sx, oy * sy);
+    baseTransform();
+    let until = performance.now() + 8;
+    for (let i = 0; i < scene.length; i++) {
+      if (token !== folToken) return;
+      const [type, ...a] = scene[i];
+      g.save();
+      if (type === 'leaf') {
+        const [x, y, angle, scale, color] = a;
+        g.translate(x, y); g.rotate(angle); g.scale(scale, scale);
+        g.fillStyle = color; g.fill(mangoOutline);
+        g.fillStyle = 'rgba(255,255,255,.14)'; g.fill(mangoLight);
+        g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .7; g.stroke(mangoVein);
+      } else if (type === 'twig') {
+        const [x, y, mx, my, tx2, ty2, width] = a;
+        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(mx, my, tx2, ty2);
+        g.strokeStyle = '#5a3418'; g.lineWidth = width; g.lineCap = 'round'; g.stroke();
+      } else {
+        const [x, y, rx, ry = rx] = a;
+        g.translate(x, y); g.scale(rx, ry);
+        const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+        if (type === 'mass') {
+          shade.addColorStop(0, 'rgba(63,127,47,.35)');
+          shade.addColorStop(.75, 'rgba(77,143,55,.25)');
+          shade.addColorStop(1, 'rgba(77,143,55,0)');
+        } else {
+          shade.addColorStop(0, 'rgba(23,63,21,.16)');
+          shade.addColorStop(1, 'rgba(23,63,21,0)');
+        }
+        g.fillStyle = shade; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill();
+      }
+      g.restore();
+      // Give touch input and the loader a turn on slower CPUs; abandon obsolete edits.
+      if (i % 64 === 63 && performance.now() >= until) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        until = performance.now() + 8;
+      }
+    }
+    if (token === folToken) painted();
+  })();
+  return entry.ready;
 }
 
 // Names at busy forks can sit on top of each other. Treat each name as a chain of letter positions; when two
@@ -307,25 +350,33 @@ function declutter() {
 
 let geo = null; // drawing geometry kept for search highlight, fly-to and the grow animation
 // "View as me": every name tagged with what *you* call him (only while the page is open).
-let mePick = null;
+let mePick = null, lastMeTap = null;
 const meNode = () => mePick && nodes.includes(mePick) ? mePick : null;
 function setMe(n) {
-  mePick = n; closeMenu(); if (hl) clearRel(); render();
-  if (!n) return;
-  const pts = [spot(n), spot(n.par?.par || n.par || n)];
-  if (z < 0.6) return flyTo(pts); // whole tree on screen: glide in, close enough to read your family's tags
+  const wholeTree = !n || z < 0.6;
+  mePick = n; lastMeTap = null; closeMenu(); if (hl) clearRel(); render();
+  if (wholeTree) return fit(); // Keep the whole family visible when selecting from the full-tree view.
   // already zoomed in: keep the zoom; only bring you into view if you're off screen
   const r = scroller.getBoundingClientRect(), [x, y] = spot(n), sx = tx + (x + geo.ox) * z, sy = ty + (y + geo.oy) * z;
   if (sx < 40 || sy < 40 || sx > r.width - 40 || sy > r.height - 40) flyTo([spot(n)], true);
 }
 function render() {
+  // Names, relationship tags and label positions do not change the decorative canopy.
+  const folKey = JSON.stringify(root, ['leaf', 'children', 'ox', 'oy', 'bx', 'by']);
+  const reuseFoliage = !live && foliageCache?.key === folKey;
+  const buildFoliage = !live && !reuseFoliage;
+  const branchSeeds = [];
   nodes = all(root); nodes.forEach((n, i) => n.i = i);
   root.par = null; nodes.forEach(p => p.children.forEach(c => c.par = p));
   const me = meNode(); // tags: what "me" calls each person
   const word = n => n === me ? 'તમે' : relation(n, me).word;
   const tag = (n, leafText) => !me ? '' : `<tspan class="tag" fill="${leafText ? '#9a5200' : '#ffd84a'}" font-size="0.78em"> · ${word(n)}</tspan>`;
 
-  document.getElementById('meChip').hidden = !me; document.getElementById('meBtn').hidden = !!me;
+  document.getElementById('meStatus').hidden = !me;
+  document.getElementById('meExit').hidden = !me;
+  document.getElementById('hint').hidden = !!me;
+  document.getElementById('viewHint').hidden = !!me;
+  document.getElementById('meBtn').textContent = me ? '👤 Change person' : '👤 Find yourself';
   if (me) document.getElementById('meName').textContent = me.name;
   // Trunk = the single-child chain from the eldest ancestor; the canopy fans out from the first fork.
   const trunk = [root];
@@ -419,7 +470,7 @@ function render() {
 
   // mango-style rosette: a bunch of leaves fanning outward from a point, drooping a little under gravity
 const rosette = (rx, ry, out, inner = 0, spread = 210) => {
-  let o = '';
+  const leaves = [];
     const lt = clamp(0.5 - (ry - cym) / (cy1 - cy0) * 0.7 - (rx - cxm) / (cx1 - cx0) * 0.35 - inner);
     const n = 6 + Math.floor(rnd() * 4);
     for (let k = 0; k < n; k++) {
@@ -428,28 +479,32 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       const bronze = rnd() < 0.04; // young mango leaves are coppery
       const col = bronze ? `hsl(${18 + rnd() * 12},55%,${38 + rnd() * 10}%)`
                          : `hsl(${(95 + rnd() * 25).toFixed(0)},${(38 + rnd() * 18).toFixed(0)}%,${(28 + (lt + (rnd() - 0.5) * 0.3) * 22).toFixed(0)}%)`;
-      o += `<use href="#ml" transform="translate(${rx.toFixed(1)} ${ry.toFixed(1)}) rotate(${dir.toFixed(0)}) scale(${(0.75 + rnd() * 0.55).toFixed(2)})" fill="${col}"/>`;
+      leaves.push(['leaf', +rx.toFixed(1), +ry.toFixed(1), +dir.toFixed(0) * DEG, +(0.75 + rnd() * 0.55).toFixed(2), col]);
     }
-  return o;
+  return leaves;
 };
   // thin curved twig so every leaf bunch is visibly attached to wood
   const twigTo = (sx, sy, tx2, ty2) => {
     const d = Math.hypot(tx2 - sx, ty2 - sy), k = (rnd() - 0.5) * 0.35;
     const mx = (sx + tx2) / 2 - (ty2 - sy) * k, my = (sy + ty2) / 2 + (tx2 - sx) * k;
-    return `<path d="M${sx.toFixed(1)} ${sy.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${tx2.toFixed(1)} ${ty2.toFixed(1)}" stroke="#5a3418" stroke-width="${(1.2 + d / 45).toFixed(1)}" fill="none" stroke-linecap="round"/>`;
+    return ['twig', +sx.toFixed(1), +sy.toFixed(1), +mx.toFixed(1), +my.toFixed(1), +tx2.toFixed(1), +ty2.toFixed(1), +(1.2 + d / 45).toFixed(1)];
   };
   // canopy shading (leaves themselves are hung on twigs from real branches further down)
   const ex = (cx1 - cx0) / 2 * 0.93, ey = (cy1 - cy0) / 2 * 0.93;
   const tipOf = n => n.leaf ? at(n, LEAF / 2, n.a) : [n.x, n.y];
-  let fol = '';
-  if (hasCanopy) {
-    let shade = `<ellipse cx="${cxm}" cy="${cym}" rx="${ex}" ry="${ey}" fill="url(#mass)"/>`;
-    fan.forEach(n => { if (n.d >= 2 || n.leaf) { const [x, y] = tipOf(n); shade += `<circle cx="${x}" cy="${y}" r="${n.leaf ? 85 : 78}" fill="url(#shade)"/>`; } });
-    fol = shade;
+  const fol = [];
+  if (hasCanopy && buildFoliage) {
+    fol.push(['mass', cxm, cym, ex, ey]);
+    fan.forEach(n => {
+      if (n.d >= 2 || n.leaf) {
+        const [x, y] = tipOf(n); fol.push(['shade', x, y, n.leaf ? 85 : 78]);
+      }
+    });
   }
 
   // wood: roots, trunk, branches — one group so the bark filter gives rough edges + grain
-  let wood = '', light = '', defs = '', names = '', twig = '', sprouts = '';
+  let wood = '', light = '', defs = '', names = '', twig = '';
+  const sprouts = [];
   const samples = []; // points on branches (x, y, half-width) that leaves can hang from
   for (const side of [-1, 1]) for (let k = 0; k < 3; k++) {
     const sx = side * (28 + k * 12), ex = side * (150 + k * 55 + rnd() * 30), ey = T + 6 + k * 7 + rnd() * 6;
@@ -473,7 +528,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
     const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
     wood += `<g data-b="${c.i}"><path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
-    if (hasCanopy && !live) { // leaf bunches on short twigs along both sides of the branch, angled forward
+    if (hasCanopy && buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
       const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
       for (let k = 1; k < steps; k++) {
         const t = k / steps, [bx, by] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1, ta = Math.atan2(dy, dx) / DEG;
@@ -482,11 +537,14 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
         for (const side of [1, -1]) {
           if (rnd() > 0.65) continue;
           const off = half + 10 + rnd() * 28, rx = bx + nx * off * side, ry = by + ny * off * side;
-          sprouts += twigTo(bx + nx * half * 0.7 * side, by + ny * half * 0.7 * side, rx, ry) + rosette(rx, ry, ta + side * 60, 0.1, 150);
+          sprouts.push(twigTo(bx + nx * half * 0.7 * side, by + ny * half * 0.7 * side, rx, ry), ...rosette(rx, ry, ta + side * 60, 0.1, 150));
         }
       }
       samples.push([c.x, c.y, w1 / 2]);
     }
+    // Resume the same deterministic random stream when cached leaf bunches are skipped.
+    if (reuseFoliage) seed = foliageCache.branchSeeds[c.i];
+    else branchSeeds[c.i] = seed;
     if (!c.children.length && !c.leaf) {
       // no children: taper into fine twigs with a few leaves instead of a cut-off stump
       const tip = (da, len, wa, wb) => {
@@ -506,8 +564,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     defs += `<path id="b${c.i}" d="M${Q[0]} C${Q[1]} ${Q[2]} ${Q[3]}"/>`;
     names += `<g data-i="${c.i}"><text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="#2a1608" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}</g>`;
   }));
-  let inner = '', ends = '';
-  if (hasCanopy && !live) {
+  const inner = [], ends = [];
+  if (hasCanopy && buildFoliage) {
     // fill gaps in the crown, but only within reach of a branch, hung on a twig from it (nothing floats in the air)
     for (let gy = cy0; gy < cy1; gy += 56) for (let gx = cx0; gx < cx1; gx += 56) {
       const x = gx + (rnd() - 0.5) * 55, y = gy + (rnd() - 0.5) * 55, ang = Math.atan2(-y, x) / DEG;
@@ -516,7 +574,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       for (const sm of samples) { const d = Math.hypot(x - sm[0], y - sm[1]) - sm[2]; if (d < bd) { bd = d; best = sm; } }
       if (!best || bd > 75) continue;
       const a2 = Math.atan2(y - best[1], x - best[0]);
-      inner += twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y) + rosette(x, y, a2 / DEG, 0.22);
+      inner.push(twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y), ...rosette(x, y, a2 / DEG, 0.22));
     }
     // bright bunches at every outer branch end and named leaf, each on a twig from the branch end
     fan.forEach(n => {
@@ -524,11 +582,11 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       const [x, y] = tipOf(n), R = n.leaf ? 65 : 60;
       for (let r = 0; r < (n.leaf ? 4 : 3); r++) {
         const ang = rnd() * 6.283, dist = 15 + Math.sqrt(rnd()) * R * 0.7, rx = x + Math.cos(ang) * dist, ry = y + Math.sin(ang) * dist;
-        ends += twigTo(n.x, n.y, rx, ry) + rosette(rx, ry, -n.a / DEG);
+        ends.push(twigTo(n.x, n.y, rx, ry), ...rosette(rx, ry, -n.a / DEG));
       }
     });
   }
-  fol += inner + sprouts + ends;
+  if (buildFoliage) foliageCache = { key: folKey, scene: fol.concat(inner, sprouts, ends), branchSeeds };
   s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
   fan.forEach(n => {
@@ -571,7 +629,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   }
   declutter();
   for (const t of svg.querySelectorAll('text.tag')) t.firstChild.setAttribute('startOffset', t.previousElementSibling.firstChild.getAttribute('startOffset')); // "view as me" line sits under its name
-  if (!live) paintFoliage(fol, ox, oy);
+  if (!live) paintFoliage(foliageCache.scene, ox, oy);
   // keep the view still when the drawing's extents change (e.g. a branch dragged outward)
   if (prevO) { tx -= (ox - prevO[0]) * z; ty -= (oy - prevO[1]) * z; applyZoom(); }
   prevO = [ox, oy];
@@ -863,20 +921,43 @@ function openShare(x, y, note) {
   localStorage.getItem('shareKey') ? linkView(note) : nameView();
   showMenu(x, y);
 }
-svg.addEventListener('click', e => {
-  if (e.target.closest('#title') && !dragMoved) { e.stopPropagation(); return openTitle(e.clientX, e.clientY); }
+let lastTouchActivation = null;
+function activateTree(e) {
+  // Chrome can synthesize a click after touch; WebKit may omit it after pointerdown.preventDefault.
+  // Handle a touch once on pointerup, then ignore its matching synthetic click.
+  if (e.type === 'click' && lastTouchActivation &&
+      performance.now() - lastTouchActivation.at < 700 &&
+      Math.hypot(e.clientX - lastTouchActivation.x, e.clientY - lastTouchActivation.y) < 12) {
+    lastTouchActivation = null; e.preventDefault(); if (e.type === 'click') e.stopPropagation(); return;
+  }
+  if (e.target.closest('#title') && !dragMoved) { if (e.type === 'click') e.stopPropagation(); return openTitle(e.clientX, e.clientY); }
   const g = e.target.closest('[data-i]');
   if (!g || dragMoved) return;
-  e.stopPropagation();
+  if (e.type === 'click') e.stopPropagation();
   const n = nodes[+g.dataset.i];
   if (menu.dataset.mode === 'find' && menu.style.display !== 'none') return findTap(n); // Find open: tap = pick
+  const now = performance.now();
+  if (meNode() === n) {
+    if (lastMeTap?.person === n && now - lastMeTap.at < 500) {
+      setMe(null); // Two clicks or touch taps on the selected person return to the whole tree.
+      return;
+    }
+    lastMeTap = { person: n, at: now };
+  } else lastMeTap = null;
   if (viewKey) return tapPerson(n); // read-only link: tap two people = how they're related
   openMenu(n, e.clientX, e.clientY);
+}
+svg.addEventListener('click', activateTree);
+scroller.addEventListener('pointerup', e => {
+  if (e.pointerType !== 'touch' || dragMoved || pinch) return;
+  lastTouchActivation = { x: e.clientX, y: e.clientY, at: performance.now() };
+  if (e.target.closest('[data-i], #title')) activateTree(e);
+  else { lastMeTap = null; closeMenu(); }
 });
-scroller.addEventListener('click', e => { if (!e.target.closest('[data-i]')) closeMenu(); });
+scroller.addEventListener('click', e => { if (!e.target.closest('[data-i]')) { lastMeTap = null; closeMenu(); } });
 
 // ---- zoom & pan: GPU transform (no relayout per step), sharp redraw once you stop ----
-let tx = 0, ty = 0, settle;
+let tx = 0, ty = 0, settle, flyFrame = 0;
 const wrapEl = document.getElementById('wrap');
 // The tree stays on its own GPU layer, so panning/zooming just moves pixels (no repaint of ~5000 leaves).
 // After zooming stops, re-rasterise once at the new scale so it isn't blurry.
@@ -897,6 +978,7 @@ function applyZoom() {
   });
 }
 function fit() {
+  cancelAnimationFrame(flyFrame); flyFrame = 0;
   z = Math.min(scroller.clientWidth / W, scroller.clientHeight / H, 1);
   tx = (scroller.clientWidth - W * z) / 2; ty = (scroller.clientHeight - H * z) / 2;
   applyZoom();
@@ -924,9 +1006,10 @@ const touches = new Map(); let pinch = null; // pointerId -> [x, y]
 const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
 scroller.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
+  cancelAnimationFrame(flyFrame); flyFrame = 0;
   touches.set(e.pointerId, [e.clientX, e.clientY]);
   if (touches.size === 2) { // second finger: pinch-zoom instead of whatever the first finger started
-    labelDrag = shapeDrag = drag = null; dragMoved = true;
+    labelDrag = shapeDrag = drag = null; dragMoved = true; lastMeTap = null;
     pinch = { ...pinchState(), z, tx, ty };
     return;
   }
@@ -961,7 +1044,7 @@ addEventListener('pointermove', e => {
   const g = shapeDrag || drag || labelDrag;
   if (!g) return;
   if (!dragMoved && Math.abs(e.clientX - g.x) + Math.abs(e.clientY - g.y) > 4) {
-    dragMoved = true; dragcover.style.display = 'block';
+    dragMoved = true; lastMeTap = null; dragcover.style.display = 'block';
     if (shapeDrag) folc.style.opacity = '.35'; // leaves catch up on release
   }
   if (labelDrag) {
@@ -1106,6 +1189,7 @@ function tapPerson(n) {
 function clearRel() { hl = null; drawHighlight(); document.getElementById('relCard').hidden = true; }
 // smooth pan/zoom so the given drawing points fill the free part of the screen
 function flyTo(pts, keepZoom = false) {
+  cancelAnimationFrame(flyFrame);
   const xs = pts.map(p => p[0] + geo.ox), ys = pts.map(p => p[1] + geo.oy), r = scroller.getBoundingClientRect();
   // keep clear of the open panel: phone = it covers the top, desktop = it floats on one side
   const m = menu.style.display !== 'none' && menu.getBoundingClientRect(), phone = innerWidth <= 700;
@@ -1119,9 +1203,9 @@ function flyTo(pts, keepZoom = false) {
     const k = Math.min(1, (now - t0) / 450), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
     tx = from[0] + (t2[0] - from[0]) * e; ty = from[1] + (t2[1] - from[1]) * e; z = from[2] + (z2 - from[2]) * e;
     applyZoom();
-    if (k < 1) requestAnimationFrame(stepF);
+    flyFrame = k < 1 ? requestAnimationFrame(stepF) : 0;
   };
-  requestAnimationFrame(stepF);
+  flyFrame = requestAnimationFrame(stepF);
 }
 // Type-to-search person picker (Find, Move under): matching names with their father as tappable rows.
 // onPick(person) on a pick, onPick(null) while typing / cleared. Enter picks the first match.
@@ -1147,7 +1231,7 @@ let findTap = null;
 function openFindMe(x, y) {
   stopGrow(); document.getElementById('relCard').hidden = true;
   menu.innerHTML = `
-    <b>👤 Find yourself</b>
+    <b>👤 ${meNode() ? 'Choose another person' : 'Find yourself'}</b>
     <small>See what you call everyone in the tree: પિતા, કાકા, ભાઈ…</small>
     <label class="f">Your name<span class="pick"><input id="meQ" placeholder="Type your name" autocomplete="off"><button id="meX" type="button" title="Clear">✕</button></span></label>
     <div id="meS" class="sugg"></div>
@@ -1351,7 +1435,7 @@ addEventListener('afterprint', () => { if (lastFol) paintFoliage(...lastFol); })
 let fitW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
 const HINT = document.getElementById('hint').innerHTML;
-render(); fit(); syncUndo();
+syncUndo(); // Draw once after shared data and fonts are ready.
 const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
   .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; return true; })
