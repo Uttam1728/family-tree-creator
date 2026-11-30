@@ -280,7 +280,7 @@ function render() {
   const label = n => n.name ? esc(n.name) : '(name)';
 
   let s = `<defs>
-    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd16c"/><stop offset=".42" stop-color="#e6f7cf"/><stop offset=".58" stop-color="#ddf2c2"/><stop offset="1" stop-color="#86bb57"/></linearGradient>
+    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd16c"/><stop offset=".42" stop-color="#e6f7cf"/><stop offset=".58" stop-color="#ddf2c2"/><stop offset="1" stop-color="#86bb57"/></linearGradient><linearGradient id="lfu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7fdec"/><stop offset="1" stop-color="#dcefc4"/></linearGradient><linearGradient id="lfd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcdc98"/><stop offset="1" stop-color="#cfe6b2"/></linearGradient>
     <radialGradient id="gshadow"><stop offset="0" stop-color="#2d3b1a" stop-opacity=".5"/><stop offset="1" stop-color="#2d3b1a" stop-opacity="0"/></radialGradient>
     ${FOL_DEFS}
     <pattern id="barkp" patternUnits="userSpaceOnUse" width="256" height="256"><image href="${BARK}" width="256" height="256"/></pattern>
@@ -415,11 +415,12 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-n.a / DEG}) scale(${LEAF_S})">
       <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(n.a) * 2.5 - Math.sin(n.a) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(n.a) * 2.5 + Math.cos(n.a) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
       <path d="M-60 4 Q-53 1 -46 0" stroke="#6b4a22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="url(#lf)" stroke="#4f8a2f" stroke-opacity=".8" stroke-width="1"/>
-      <path d="M-44 -1 C-25 -15 10 -19 46 -4 C10 -11 -22 -7 -44 -1Z" fill="#fff" fill-opacity=".22"/>
-      <path d="M-46 0 Q2 -4 52 -3" stroke="#78ab50" stroke-width="1.4" fill="none"/>
-      <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="#86b85d" stroke-opacity=".55" stroke-width=".8" fill="none"/>
-      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(n.a) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e3f5cb" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}</text>`}</g>`;
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 Q2 -4 -46 0Z" fill="url(#lfu)"/>
+      <path d="M-46 0 Q2 -4 52 -3 C16 18 -28 17 -46 0Z" fill="url(#lfd)"/>
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="#4f8a2f" stroke-opacity=".8" stroke-width="1"/>
+      <path d="M-46 0 Q2 -4 52 -3" stroke="#5f9a3c" stroke-width="1.6" fill="none"/>
+      <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="#7fb257" stroke-opacity=".5" stroke-width=".8" fill="none"/>
+      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(n.a) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e8f7d2" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}</text>`}</g>`;
   });
   // ancestors written up the trunk, eldest at the bottom
   trunk.forEach((n, k) => {
