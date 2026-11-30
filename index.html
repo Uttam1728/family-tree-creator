@@ -957,7 +957,7 @@ function startOver(tree) {
 }
 function treeName(item) {
   const tree = JSON.parse(item.tree);
-  return tree.title || tree.name || 'Untitled tree';
+  return (tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'Untitled tree';
 }
 function openMyTrees(x = 16, y = 65, note = '') {
   if (viewKey) return;
