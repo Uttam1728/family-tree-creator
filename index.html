@@ -56,10 +56,8 @@
   #relCard .term { color: #8a3b12; font-size: 1.1em; }
   #relCard button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
   @media print { #relCard { display: none !important; } }
+  @keyframes grow-out { from { opacity: 1; } to { opacity: 0; } }
   @keyframes grow-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-  #growMask .pop { transform-box: fill-box; transform-origin: center; animation: grow-pop .35s cubic-bezier(.34,1.56,.64,1) both; }
-  @keyframes grow-pop { from { transform: scale(0); } to { transform: scale(1); } }
-  #growMask .fadein { animation: grow-fade .6s ease-in both; }
   @keyframes grow-fade { from { opacity: 0; } to { opacity: 1; } }
   #hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
   @keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
@@ -159,7 +157,8 @@ const sample = () => structuredClone(SAMPLE);
 const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
 if (viewKey) document.body.classList.add('view');
 // Private edit link /e/<key>#<secret>: loads that online tree here for editing (the secret never leaves the # part).
-const editKey = location.pathname.match(/^\/e\/([a-z0-9-]{3,30})\/?$/)?.[1], editSecret = decodeURIComponent(location.hash.slice(1));
+const editKey = location.pathname.match(/^\/e\/([a-z0-9-]{3,30})\/?$/)?.[1];
+const editSecret = decodeURIComponent(location.hash.slice(1)) || (editKey && JSON.parse(localStorage.getItem('shareSecrets') || '{}')[editKey]) || ''; // reload of /e/<key> on this device
 // Shared trees come from other people: keep only plain names/flags/numbers (shape numbers go straight into the SVG).
 const clean = t => {
   const n = { name: String(t?.name ?? ''), leaf: !!t?.leaf, children: (Array.isArray(t?.children) ? t.children : []).map(clean) };
@@ -213,7 +212,6 @@ const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f1
 
 // Background foliage (~7000 leaves) is painted once into a canvas behind the SVG: panning/zooming a bitmap is
 // cheap, while thousands of live SVG shapes made Chrome re-raster every frame. Repainted on each edit.
-let folURL = null; // latest foliage picture (SVG blob), reused by the grow animation
 let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
 // Loading screen stays up until the final tree (fonts + shared data) has its leaves painted, so the
 // stump -> branches -> leaves build-up is never seen.
@@ -228,9 +226,8 @@ function paintFoliage(content, ox, oy) {
   const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}"><defs>${FOL_DEFS}</defs><g transform="translate(${ox} ${oy})">${content}</g></svg>`;
   const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
   img.onload = () => {
-    if (token !== folToken) return URL.revokeObjectURL(url); // a newer render already started
-    if (folURL) URL.revokeObjectURL(folURL);
-    folURL = url;
+    URL.revokeObjectURL(url);
+    if (token !== folToken) return; // a newer render already started
     c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(img, 0, 0, cw, ch);
     painted();
@@ -417,9 +414,9 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const sx = side * (28 + k * 12), ex = side * (150 + k * 55 + rnd() * 30), ey = T + 6 + k * 7 + rnd() * 6;
     wood += `<path d="${ribbon([[sx, T - 40 - k * 6], [sx + side * 20, T - 5], [ex * 0.6, ey - 4], [ex, ey]], 30 - k * 6, 3)}"/>`;
   }
-  wood += `<path d="M-45 0 C-48 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 48 ${T * .5} 45 0 A45 45 0 0 0 -45 0 Z"/>`; // sides start at the joint's widest point: smooth, no notch
-  wood += `<circle cx="0" cy="0" r="${TRUNK_W / 2}"/>`;
-  light += `<path d="M-30 25 C-34 ${T * .5} -38 ${T - 40} -60 ${T - 5} L-38 ${T - 5} C-22 ${T - 40} -18 ${T * .5} -14 25 Z"/>`;
+  wood += `<path data-b="t" d="M-45 0 C-48 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 48 ${T * .5} 45 0 A45 45 0 0 0 -45 0 Z"/>`; // sides start at the joint's widest point: smooth, no notch
+  wood += `<circle data-b="t" cx="0" cy="0" r="${TRUNK_W / 2}"/>`;
+  light += `<path data-b="t" d="M-30 25 C-34 ${T * .5} -38 ${T - 40} -60 ${T - 5} L-38 ${T - 5} C-22 ${T - 40} -18 ${T * .5} -14 25 Z"/>`;
   let ridges = '';
   for (let k = 0; k < 7; k++) {
     const rx = -36 + k * 12 + (rnd() - 0.5) * 6;
@@ -434,7 +431,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const ex2 = P[3][0] - P[2][0], ey2 = P[3][1] - P[2][1];
     c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
     const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
-    wood += `<path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/>`;
+    wood += `<g data-b="${c.i}"><path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
     if (hasCanopy && !live) { // leaf bunches on short twigs along both sides of the branch, angled forward
       const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
       for (let k = 1; k < steps; k++) {
@@ -453,15 +450,15 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       // no children: taper into fine twigs with a few leaves instead of a cut-off stump
       const tip = (da, len, wa, wb) => {
         const a = c.a + da, Pt = [[c.x, c.y], at(c, len * 0.4, c.a), at(c, len * 0.75, a), at(c, len, a)];
-        wood += `<path d="${ribbon(Pt, wa, wb, [0, 0], c.i + da * 10)}"/>`;
-        for (const r of [-35, 10, 45]) twig += `<use href="#ml" transform="translate(${Pt[3][0].toFixed(1)} ${Pt[3][1].toFixed(1)}) rotate(${(-a / DEG + r).toFixed(0)}) scale(0.9)" fill="hsl(${100 + rnd() * 15},50%,${30 + rnd() * 12}%)"/>`;
+        wood += `<path data-b="${c.i}" d="${ribbon(Pt, wa, wb, [0, 0], c.i + da * 10)}"/>`;
+        for (const r of [-35, 10, 45]) twig += `<use data-b="${c.i}" href="#ml" transform="translate(${Pt[3][0].toFixed(1)} ${Pt[3][1].toFixed(1)}) rotate(${(-a / DEG + r).toFixed(0)}) scale(0.9)" fill="hsl(${100 + rnd() * 15},50%,${30 + rnd() * 12}%)"/>`;
       };
       tip(0, 75, w1, 1.5); tip(0.12, 60, 8, 1); tip(-0.12, 60, 8, 1);
     }
     if (c.leaf || (live && !liveKeep.has(c))) return; // while dragging, only the moved branch keeps its names (fast)
     { // soft highlight on the side facing the light (upper-left), fading out at both ends so forks don't show stripes
       const [mdx, mdy] = dbez(P, 0.5), side = mdy - mdx >= 0 ? 1 : -1;
-      light += `<path d="${ribbon(P, w0 * 0.28, w1 * 0.28, [0, 0], c.i * 2.4, { ease: true, taper: true, off: side * 0.38, bw0: w0, bw1: w1 })}"/>`;
+      light += `<path data-b="${c.i}" d="${ribbon(P, w0 * 0.28, w1 * 0.28, [0, 0], c.i * 2.4, { ease: true, taper: true, off: side * 0.38, bw0: w0, bw1: w1 })}"/>`;
     }
     // name rides along the branch; path reversed where it heads left so text is never upside down
     const fwd = dbez(P, 0.68)[0] >= 0, Q = fwd ? P : [...P].reverse();
@@ -491,7 +488,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     });
   }
   fol += inner + sprouts + ends;
-  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g>${ridges}<g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
+  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
   fan.forEach(n => {
     if (n.d === 0 || !n.leaf) return;
@@ -675,7 +672,8 @@ const STATUS = { // header chip / Share box line
 };
 function setSync(st) {
   syncState = st;
-  const chip = document.getElementById('syncStat'); chip.textContent = STATUS[st]?.[0] || ''; chip.dataset.st = st;
+  const chip = document.getElementById('syncStat'), key = localStorage.getItem('shareKey');
+  chip.textContent = STATUS[st] && key ? `🔗 ${key} · ${STATUS[st][0]}` : ''; chip.dataset.st = st;
   const line = document.getElementById('sStatus');
   if (line) { line.innerHTML = STATUS[st]?.[1] || ''; wireChanged(); }
 }
@@ -1143,8 +1141,7 @@ let growing = null, growTimers = [];
 function stopGrow() {
   growTimers.forEach(clearTimeout); growTimers = []; growing = null;
   wrapEl.style.visibility = '';
-  ['growMask', 'growCrown', 'growCrownImg', 'growDefs'].forEach(id => document.getElementById(id)?.remove());
-  svg.querySelector(':scope > g[mask]')?.removeAttribute('mask');
+  document.getElementById('growLines')?.remove();
   svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
   const fol = document.getElementById('folc'); fol.style.transition = ''; fol.style.opacity = '';
   document.getElementById('growCap').classList.remove('on');
@@ -1160,10 +1157,10 @@ function grow() {
   begin();
 }
 function run() {
-  // Crisp & quick (~4 s), per common motion guidance: each piece ≤ ~600 ms, small parent→child offsets, ease-out,
-  // nothing blurred. Trunk draws up, then every branch draws outward as soon as its parent is done (longer = slower),
-  // brothers 50 ms apart eldest first; names fade in as their branch finishes, named leaves pop, the crown fades in
-  // around each new branch. Masks only — the finished drawing is never redrawn.
+  // Crisp & quick (~4 s), and smooth on iPhones too (no masks or filters — WebKit doesn't animate inside masks):
+  // a brown line draws along the trunk, then along every branch as soon as its parent is done (longer = slower,
+  // brothers 50 ms apart, eldest first); as each line arrives the real textured branch, its name and leaves fade in
+  // and the line fades away. The leafy crown fills in generation by generation.
   const { T, fork, trunk } = geo, cap = document.getElementById('growCap'), fol = document.getElementById('folc');
   const curveLen = P => {
     let L = 0, q = P[0];
@@ -1181,53 +1178,42 @@ function run() {
     when.set(c, [start, Math.round(300 + 300 * c.L / longest)]);
   }
   const TOTAL = Math.max(...[...when.values()].map(([d, l]) => d + l));
-  const draw = (d, w, [delay, dur]) => `<path d="${d}" stroke="#fff" stroke-width="${w}" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray="1 2" style="animation: grow-line ${dur}ms cubic-bezier(.2,.7,.3,1) ${delay}ms both"/>`;
-  const fadeAt = (t, dur = 300) => `animation: grow-fade ${dur}ms ease-out ${t}ms both`;
-  // wood: crisp bands just wider than each branch (its name rides inside it)
-  let wood = `<rect x="-1e5" y="${T - 45}" width="2e5" height="1e5" fill="#fff"/>` // ground, grass, roots
-    + draw(`M0 ${T + 40} L0 -60`, 160, [0, TRUNK]);
-  if (geo.titleY !== null) wood += `<rect x="-1e5" y="-1e5" width="2e5" height="${1e5 + geo.titleY}" fill="#fff" style="${fadeAt(0, 500)}"/>`; // title first
-  // crown: soft patches of leaves fading in around each branch as it grows (radial gradient, no blur filter)
-  let crown = '';
+  // the drawing lines (removed again at the end)
+  const line = (d, w, delay, dur) => `<path d="${d}" stroke="#4e2c14" stroke-width="${w}" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray="1 2"
+    style="animation: grow-line ${dur}ms cubic-bezier(.2,.7,.3,1) ${delay}ms both, grow-out 300ms linear ${delay + dur + 120}ms forwards"/>`;
+  let lines = line(`M0 ${T + 20} L0 -30`, 80, 0, TRUNK);
+  for (const c of branches) { const [delay, dur] = when.get(c); lines += line(`M${c.P[0]} C${c.P[1]} ${c.P[2]} ${c.P[3]}`, Math.max(4, (c.w || 30) * 0.8), delay, dur); }
+  document.getElementById('hl').insertAdjacentHTML('beforebegin', `<g id="growLines" pointer-events="none">${lines}</g>`);
+  // the real pieces fade in as their line arrives
+  const fadeIn = (els, t, dur = 280) => els.forEach(e => { e.dataset.grow = 1; e.style.animation = `grow-fade ${dur}ms ease-out ${t}ms both`; });
+  fadeIn(svg.querySelectorAll('[data-b="t"]'), TRUNK - 150);
+  fadeIn(svg.querySelectorAll('#title'), 0, 500);
+  trunk.forEach(n => fadeIn(svg.querySelectorAll(`[data-i="${n.i}"]`), Math.round((T + 20 - spot(n)[1]) / (T + 50) * TRUNK)));
   for (const c of branches) {
-    const [delay, dur] = when.get(c);
-    wood += draw(`M${c.P[0]} C${c.P[1]} ${c.P[2]} ${c.P[3]}`, (c.w || 30) + 14, [delay, dur]);
-    const [x, y] = spot(c), [mx, my] = [0, 1].map(i => (c.P[0][i] + 3 * c.P[1][i] + 3 * c.P[2][i] + c.P[3][i]) / 8);
-    if (c.leaf || !c.children.length) wood += `<circle class="pop" cx="${x}" cy="${y}" r="${c.leaf ? 75 : 90}" fill="#fff" style="animation-delay:${delay + dur - 60}ms"/>`;
-    crown += `<circle cx="${mx}" cy="${my}" r="170" fill="url(#growSoft)" style="${fadeAt(delay + dur * 0.4, 450)}"/>`
-      + `<circle cx="${x}" cy="${y}" r="${c.leaf ? 190 : 170}" fill="url(#growSoft)" style="${fadeAt(delay + dur * 0.8, 450)}"/>`;
+    const [delay, dur] = when.get(c), t = delay + dur - 100;
+    fadeIn(svg.querySelectorAll(`[data-b="${c.i}"]`), t);
+    fadeIn(svg.querySelectorAll(`[data-i="${c.i}"]`), t, c.leaf ? 350 : 250);
   }
-  const all = `<rect x="-1e5" y="-1e5" width="2e5" height="2e5" fill="#fff" style="${fadeAt(TOTAL, 350)}"/>`; // anything left
-  const box = 'maskUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5"';
-  svg.insertAdjacentHTML('afterbegin', `<defs id="growDefs"><radialGradient id="growSoft"><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`
-    + `<mask id="growMask" ${box}>${wood}${all}</mask><mask id="growCrown" ${box}>${crown}${all}</mask>`);
-  const g0 = svg.querySelector(':scope > g:not([id])');
-  g0.setAttribute('mask', 'url(#growMask)');
-  wrapEl.style.visibility = ''; // masks are on: show it again in this same step
-  if (folURL) { // the leafy crown, as a picture under the wood, uncovered by its own soft mask
-    g0.insertAdjacentHTML('beforebegin', `<g id="growCrownImg" mask="url(#growCrown)" transform="translate(${geo.ox} ${geo.oy})"><image href="${folURL}" x="${-geo.ox}" y="${-geo.oy}" width="${W}" height="${H}" preserveAspectRatio="none"/></g>`);
-    fol.style.transition = 'none'; fol.style.opacity = '0';
-  }
-  // names fade in as their branch finishes (trunk names as the trunk passes them); named leaves pop with them
-  const fade = (n, t) => svg.querySelectorAll(`[data-i="${n.i}"]`).forEach(e => { e.dataset.grow = 1; e.style.animation = fadeAt(t, 250); });
-  trunk.forEach(n => fade(n, Math.round((T + 40 - spot(n)[1]) / (T + 100) * TRUNK)));
-  for (const c of branches) { const [delay, dur] = when.get(c); fade(c, delay + dur - 80); }
-  // caption: the trunk's generations together, then each generation as its first branch starts
+  wrapEl.style.visibility = ''; // everything is set up: show it again in this same step
+  // caption + crown, generation by generation
   const gen = n => { let g = 1; for (let c = n; c.par; c = c.par) g++; return g; };
   const tg = trunk.length, people = [], first = [];
   for (const n of nodes) { const g = gen(n); people[g] = (people[g] || 0) + 1; if (g > tg) first[g] = Math.min(first[g] ?? Infinity, when.get(n)[0]); }
-  const later = (t, f) => growTimers.push(setTimeout(f, t));
+  const G = people.length - 1, later = (t, f) => growTimers.push(setTimeout(f, t));
   const say = (g0, g1, n) => { const gs = g0 === g1 ? `${g0}` : `${g0}–${g1}`; cap.textContent = `પેઢી ${gs} · Generation ${gs} · ${n} ${n === 1 ? 'person' : 'people'}`; cap.classList.add('on'); };
+  fol.style.transition = 'none'; fol.style.opacity = '0';
   say(1, tg, tg);
-  for (let g = tg + 1; g < people.length; g++) later(first[g], () => say(g, g, people[g]));
-  later(TOTAL, () => { cap.textContent = `🌳 ${people.length - 1} પેઢી · ${people.length - 1} generations · ${nodes.length} people`; });
-  later(TOTAL + 400, () => { // hand the finished picture back
-    fol.style.transition = 'none'; fol.style.opacity = '';
-    ['growMask', 'growCrown', 'growCrownImg', 'growDefs'].forEach(id => document.getElementById(id)?.remove());
-    g0.removeAttribute('mask');
-    svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
+  for (let g = tg + 1; g <= G; g++) later(first[g], () => {
+    say(g, g, people[g]);
+    fol.style.transition = 'opacity .6s ease-out'; fol.style.opacity = String((g - tg) / (G - tg + 1));
   });
-  later(TOTAL + 2000, stopGrow);
+  later(TOTAL, () => { fol.style.opacity = '1'; cap.textContent = `🌳 ${G} પેઢી · ${G} generations · ${nodes.length} people`; });
+  later(TOTAL + 700, () => { // hand the finished picture back
+    document.getElementById('growLines')?.remove();
+    svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
+    fol.style.transition = ''; fol.style.opacity = '';
+  });
+  later(TOTAL + 2300, stopGrow);
 }
 scroller.addEventListener('pointerdown', () => { if (growing) stopGrow(); }); // tap = skip
 
@@ -1248,9 +1234,9 @@ const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-se
     root = clean(t); update(); // Undo brings back what was on this device before
     localStorage.setItem('shareSecrets', JSON.stringify({ ...JSON.parse(localStorage.getItem('shareSecrets') || '{}'), [editKey]: editSecret }));
     localStorage.setItem('shareKey', editKey); localStorage.setItem('shareSaved', ser());
+    history.replaceState(null, '', '/e/' + editKey); // shows which tree you're editing; the secret stays out of the address bar
     return true;
-  }, () => false)
-  .finally(() => history.replaceState(null, '', '/')); // keep the secret out of the address bar
+  }, () => { history.replaceState(null, '', '/'); return false; })
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
   if (!viewKey && !editKey && localStorage.getItem('shareKey')) checkLatest();
