@@ -139,6 +139,7 @@
   <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
   <small class="viewonly">👁 Read-only copy · tap two people to see how they're related, or find yourself</small>
   <span id="meChip" hidden>👤 Viewing as <b id="meName"></b> <button onclick="setMe(null)" title="Stop viewing as me">✕</button></span>
+  <button class="viewonly" onclick="sendTree()" title="Send this family tree on WhatsApp">📤 Share</button>
   <button id="meBtn" onclick="openFindMe(event.clientX, event.clientY + 20); event.stopPropagation()" title="Pick yourself to see what you call everyone">👤 Find yourself</button>
   <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
   <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
@@ -790,7 +791,7 @@ function openShare(x, y, note) {
     menu.innerHTML = `
       <b>🔗 Share with family</b>
       <span class="pick"><input id="sUrl" readonly value="${esc(url)}"><button id="sCopy">📋 Copy</button></span>
-      ${navigator.share ? '<button id="sSend" class="primary">📤 Send to family (WhatsApp…)</button>' : ''}
+      <button id="sSend" class="primary">📤 Send to family (WhatsApp…)</button>
       <small id="sStatus"></small>
       <small id="sMsg">${note || ''}</small>
       <details><summary>More options</summary><div class="more">
@@ -806,7 +807,7 @@ function openShare(x, y, note) {
     $('mClose').onclick = closeMenu;
     $('sUrl').onfocus = e => e.target.select();
     $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Link copied', () => $('sUrl').select());
-    if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
+    if ($('sSend')) $('sSend').onclick = sendTree;
     $('sEdit').onclick = () => navigator.clipboard.writeText(editUrl).then(() => $('sMsg').textContent = '🔑 Edit link copied. Keep it private (e.g. WhatsApp "Message yourself").', () => $('sMsg').textContent = editUrl);
     $('sNew').onclick = () => nameView();
     $('sVer').onclick = async () => {
@@ -1286,6 +1287,19 @@ function run() {
   later(TOTAL + 2300, stopGrow);
 }
 scroller.addEventListener('pointerdown', () => { if (growing) stopGrow(); }); // tap = skip
+
+// ---- send the tree on WhatsApp (or any app): a ready-made Gujarati message + the link ----
+function sendTree() {
+  const url = shareURL();
+  if (!url) return openShare(innerWidth / 2 - 150, 70); // no link yet: create one first
+  let people = 0, gens = 0; (function w(n, d) { people++; gens = Math.max(gens, d); n.children.forEach(c => w(c, d + 1)); })(root, 1);
+  const title = root.title ?? 'રાદડિયા પરિવાર';
+  const text = `🌳 *${title}: આપણું કુટુંબ વૃક્ષ*\n${root.name ? root.name + 'થી ' : ''}આજ સુધીની ${gens} પેઢી, ${people} સભ્યો, એક જ વૃક્ષ પર! 🙏\n\n`
+    + `👤 *Find yourself*: તમારું નામ પસંદ કરો, દરેક વ્યક્તિ તમારા શું થાય તે દેખાશે (કાકા, મોટા બાપા, ભાઈ…)\n`
+    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *Grow*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ`;
+  if (navigator.share) navigator.share({ title, text, url }).catch(() => {}); // phone: WhatsApp & co.
+  else open(`https://wa.me/?text=${encodeURIComponent(`${text}\n\n👉 ${url}`)}`, '_blank'); // computer: WhatsApp Web
+}
 
 // ---- Print / poster: choose the paper, optionally add a QR code to the share link, leaves repainted sharper ----
 const shareURL = () => { const k = viewKey || localStorage.getItem('shareKey'); return k ? `${location.origin}/s/${k}` : null; };
