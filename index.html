@@ -555,7 +555,7 @@ function openMenu(n, x, y) {
   if (viewKey) return;
   const oldParent = n.par || null, isLeaf = n.leaf, canLeaf = !n.children.length && n !== root;
   // "Move under": re-attach this whole branch to another person (e.g. a forgotten generation added later).
-  const mine = new Set(all(n)), targets = n === root ? [] : nodes.filter(p => !mine.has(p) && p !== oldParent && !p.leaf);
+  const mine = new Set(all(n)), targets = n === root ? [] : nodes.filter(p => !mine.has(p) && p !== oldParent); // a leaf can become a father too
   const sibs = oldParent ? oldParent.children : []; // eldest first = leftmost branch
   const shaped = ['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n);
   menu.innerHTML = `
@@ -1074,12 +1074,13 @@ function flyTo(pts) {
 }
 // Type-to-search person picker (Find, Move under): matching names with their father as tappable rows.
 // onPick(person) on a pick, onPick(null) while typing / cleared. Enter picks the first match.
+const loose = s => s.toLowerCase().replace(/ૂ/g, 'ુ').replace(/ી/g, 'િ'); // મુળા finds મૂળા: short/long vowels don't matter
 function attachPicker(inp, list, clearBtn, pool, onPick) {
   const sync = () => { clearBtn.hidden = !inp.value; };
   inp.oninput = () => {
     onPick(null); sync();
-    const q = inp.value.trim().toLowerCase();
-    const hits = q ? pool().filter(n => n.name.toLowerCase().includes(q)).slice(0, 8) : [];
+    const q = loose(inp.value.trim());
+    const hits = q ? pool().filter(n => loose(n.name).includes(q)).slice(0, 8) : [];
     list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(no name)')}${n.par ? `<small> · son of ${esc(n.par.name || '?')}</small>` : ''}</button>`).join('')
       || (q ? '<small>No one with that name</small>' : '');
     list.querySelectorAll('button').forEach(b => b.onclick = () => { const n = nodes[+b.dataset.p]; inp.value = n.name; list.innerHTML = ''; sync(); onPick(n); });
