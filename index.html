@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<title>Family Tree</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { height: 100%; }
+  body { margin: 0; font-family: 'Noto Serif Gujarati', serif; background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); display: flex; flex-direction: column; }
+  header { padding: 8px 16px; display: flex; gap: 8px; align-items: center; }
+  header h1 { margin: 0; font-size: 20px; color: #4a2c12; }
+  header small { color: #6b3e1e; flex: 1; }
+  button { cursor: pointer; }
+  #scroll { flex: 1; overflow: hidden; position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  /* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
+  #dragcover { position: fixed; inset: 0; cursor: grabbing; display: none; z-index: 5; }
+  #wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  svg { display: block; position: relative; font-family: 'Noto Serif Gujarati', serif; }
+  #folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
+  #handles circle { cursor: move; }
+  #svg.shaping textPath { cursor: ew-resize; }
+  header button.on { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  svg [data-i] { cursor: pointer; }
+  /* hover: branch names go warm cream, leaf names a deeper green (orange clashed with the leaves) */
+  svg [data-i]:hover textPath { fill: #ffe9a8; }
+  svg g[data-i][transform*="scale"]:hover .lbl { fill: #2f6f12; }
+  #menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 270px; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
+  #menu input:not([type=checkbox]) { font: inherit; padding: 5px 7px; border: 1px solid #b89a7a; border-radius: 6px; }
+  #menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+  #menu .r { display: flex; gap: 6px; align-items: center; }
+  #menu .r[hidden] { display: none; }
+  #menu #mCount { width: 52px; }
+  #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
+  #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
+  #menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  @media print {
+    @page { size: A4 landscape; margin: 8mm; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    html, body { height: auto; background: none; display: block; }
+    header, #menu, #handles { display: none !important; }
+    /* PDF: Chrome turns every texture-filled branch into its own big image (80 MB); print the bark as plain brown */
+    #svg g[fill="url(#barkp)"] { fill: #5a3418 !important; }
+    #scroll { overflow: visible !important; }
+    #wrap { position: relative !important; transform: none !important; margin: 0 auto;
+            width: min(100vw, calc(100vh * var(--ar))) !important; height: auto !important; aspect-ratio: var(--ar); }
+    #wrap svg, #folc { position: absolute !important; left: 0; top: 0; width: 100% !important; height: 100% !important; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
+  <small id="hint">Click any name to edit / add children · wheel to zoom · drag to move</small>
+  <button id="shapeBtn" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
+  <button id="resetShapes" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
+  <button id="undoBtn" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
+  <button id="redoBtn" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
+  <button onclick="root=fresh();update();fit()">Reset</button>
+  <button onclick="root=sample();update();fit()">Test data</button>
+  <button onclick="zoomBy(1/1.25)">−</button>
+  <button onclick="fit()">Fit</button>
+  <button onclick="zoomBy(1.25)">+</button>
+  <button onclick="print()">Print / PDF</button>
+</header>
+<div id="scroll"><div id="wrap"><canvas id="folc"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+<div id="menu"></div>
+<div id="dragcover"></div>
+
+<script>
+// Fan geometry: branches spread from the trunk top, from A0° (left, a bit below horizon) over the top to A1° (right).
+const R0 = 200, RING = 110, LEAF_S = 1.2, LEAF = 92 * LEAF_S, A0 = 200, A1 = -20, DEG = Math.PI / 180;
+const fresh = () => ({ name: '', leaf: false, children: [] });
+// Test data: the family tree as entered and shaped in the app (incl. hand-bent branches).
+const SAMPLE = {"name":"ગોવિંદબાપા","leaf":false,"children":[{"name":"વસતાબાપા","leaf":false,"children":[{"name":"હિરજીબાપા","leaf":false,"children":[{"name":"નરશીબાપા","leaf":false,"children":[{"name":"પ્રેમજીબાપા","leaf":false,"children":[{"name":"ગોબરબાપા","leaf":false,"children":[{"name":"કરશનબાપા","leaf":false,"children":[{"name":"પરશોતમભાઈ","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]},{"name":"હસમુખભાઈ","leaf":false,"children":[{"name":"તીર્થ","leaf":true,"children":[]}]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"વિપુલ","leaf":false,"children":[{"name":"વિશ્વ","leaf":true,"children":[]}]},{"name":"વિજય","leaf":true,"children":[]}]},{"name":"ચંદુભાઈ","leaf":false,"children":[{"name":"વિરલ","leaf":true,"children":[]},{"name":"જેમિસ","leaf":true,"children":[]}]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]}]}]},{"name":"માધાબાપા","leaf":false,"children":[{"name":"ખોડાબાપા","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"કાળુભાઈ","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":true,"children":[]},{"name":"ચતુરભાઈ","leaf":false,"children":[{"name":"હરેશ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]},{"name":"મહેશ","leaf":false,"children":[{"name":"પ્રિત","leaf":true,"children":[]},{"name":"એલીશ","leaf":true,"children":[]}]}]},{"name":"જયસુખભાઈ","leaf":false,"children":[{"name":"નરેશ","leaf":true,"children":[]},{"name":"દિલીપ","leaf":true,"children":[]}]}]},{"name":"બાબુબાપા","leaf":false,"children":[{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"સંજયભાઈ","leaf":true,"children":[]},{"name":"જગદીશભાઈ","leaf":false,"children":[{"name":"હર્ષિલ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"દિલીપ","leaf":true,"children":[]},{"name":"મિલન","leaf":true,"children":[]}]}]},{"name":"છગનબાપા","leaf":false,"children":[{"name":"ઉકાભાઈ","leaf":false,"children":[{"name":"દર્શક","leaf":true,"children":[]}]}]},{"name":"નનુબાપા","leaf":false,"children":[{"name":"રમણીકભાઈ","leaf":false,"children":[{"name":"નિલેશ","leaf":true,"children":[]},{"name":"કેતન","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":false,"children":[{"name":"પ્રશાંત","leaf":true,"children":[]},{"name":"અવધીશ","leaf":true,"children":[]}]}]}]}]},{"name":"બેચરબાપા","leaf":false,"children":[{"name":"વલ્લભબાપા","leaf":false,"children":[{"name":"લાલજીભાઈ","leaf":false,"children":[{"name":"ભરતભાઈ","leaf":true,"children":[]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"દિપ","leaf":true,"children":[]},{"name":"અખિલ","leaf":true,"children":[]}]}],"lt":0.701},{"name":"બાલુભાઈ","leaf":false,"children":[{"name":"ધર્મેશભાઈ","leaf":false,"children":[{"name":"દર્શિત","leaf":true,"children":[]}]}],"lt":0.693},{"name":"મધુભાઈ","leaf":false,"children":[{"name":"રાજેશભાઈ","leaf":false,"children":[{"name":"ઉપાંગ","leaf":true,"children":[]}],"lt":0.651},{"name":"મનિષભાઈ","leaf":false,"children":[],"ox":33.74228323599263,"oy":-86.50294429590839,"lt":0.662}],"lt":0.737},{"name":"ઘનશ્યામભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"નિરવ","leaf":true,"children":[]}],"lt":0.7}]},{"name":"કાળાબાપા","leaf":false,"children":[{"name":"આંબાભાઈ","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"હયાન","leaf":true,"children":[]}]}],"ox":-5.75,"oy":-3.25,"bx":-8.5,"lt":0.779},{"name":"રજનીભાઈ","leaf":false,"children":[{"name":"શ્વેત","leaf":true,"children":[]}],"ox":9.25,"oy":-8.75,"bx":7,"by":3.5,"lt":0.762}]}]}]},{"name":"ભગવાનબાપા","leaf":false,"children":[{"name":"રામજીબાપા","leaf":false,"children":[{"name":"વાલજીબાપા","leaf":false,"children":[{"name":"કનુભાઈ","leaf":false,"children":[{"name":"ભાવેશ","leaf":false,"children":[{"name":"આર્યન","leaf":true,"children":[]}]},{"name":"જયસુખ","leaf":true,"children":[]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"શરદ","leaf":true,"children":[]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"ભચલાલ","leaf":true,"children":[]},{"name":"નિલેશ","leaf":true,"children":[]}]},{"name":"પ્રવિણભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"દેવ","leaf":true,"children":[]}]},{"name":"પિયુષ","leaf":true,"children":[]}]}]}]}]},{"name":"ગલાબાપા","leaf":false,"children":[{"name":"દુદાબાપા","leaf":false,"children":[]},{"name":"લવાબાપા","leaf":false,"children":[{"name":"કડવાબાપા","leaf":false,"children":[{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"કલ્પેશભાઈ","leaf":false,"children":[{"name":"મીર","leaf":true,"children":[]}]}]},{"name":"મગનભાઈ","leaf":false,"children":[{"name":"મથુરભાઈ","leaf":false,"children":[{"name":"વિવાન","leaf":true,"children":[]}]},{"name":"ચિરાગભાઈ","leaf":false,"children":[{"name":"હિવાન","leaf":true,"children":[]}]}]},{"name":"ભરતભાઈ","leaf":false,"children":[{"name":"અંકુરભાઈ","leaf":true,"children":[]}]}]},{"name":"રાજાભાઈ","leaf":false,"children":[{"name":"મુકેશભાઈ","leaf":false,"children":[{"name":"અનુપ","leaf":true,"children":[]}]},{"name":"અશ્વિનભાઈ","leaf":true,"children":[]}]}]},{"name":"જીવાબાપા","leaf":false,"children":[{"name":"મઘાબાપા","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"નિકુંજ","leaf":true,"children":[]},{"name":"સાહિલ","leaf":true,"children":[]}],"ox":3.311839098848694,"oy":-10.266701206430952,"lt":0.707},{"name":"કિશોરભાઈ","leaf":false,"children":[{"name":"મયંક","leaf":true,"children":[]}],"ox":16.559195494243472,"oy":17.552747223898077,"lt":0.725}]}]}]}]}]}]}]};
+const sample = () => structuredClone(SAMPLE);
+let root = JSON.parse(localStorage.getItem('familyTree') || 'null') || fresh();
+const ser = () => JSON.stringify(root, ['name', 'leaf', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
+const save = () => localStorage.setItem('familyTree', ser());
+// Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
+const hist = JSON.parse(localStorage.getItem('familyTreeHistory') || '{}');
+let past = hist.past || [], future = hist.future || [], last = ser();
+const saveHist = () => { try { localStorage.setItem('familyTreeHistory', JSON.stringify({ past, future })); } catch { past.splice(0, past.length >> 1); } };
+function restore(json) { last = json; root = JSON.parse(json); save(); saveHist(); render(); syncUndo(); }
+function undo() { if (past.length) { future.push(last); restore(past.pop()); } }
+function redo() { if (future.length) { past.push(last); restore(future.pop()); } }
+function syncUndo() {
+  document.getElementById('undoBtn').disabled = !past.length;
+  document.getElementById('redoBtn').disabled = !future.length;
+}
+addEventListener('keydown', e => {
+  if (e.isComposing || !(e.metaKey || e.ctrlKey) || e.target.matches('input')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  else if ((k === 'z' && e.shiftKey) || k === 'y') { e.preventDefault(); redo(); }
+});
+const all = (n, out = []) => (out.push(n), n.children.forEach(c => all(c, out)), out);
+const esc = s => s.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const svg = document.getElementById('svg'), scroller = document.getElementById('scroll'), menu = document.getElementById('menu');
+let nodes = [], W = 0, H = 0, z = 1;
+
+const BARK = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); g.fillStyle = '#5a3418'; g.fillRect(0, 0, 256, 256);
+  let sd = 11; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1400; i++) {
+    const x = r() * 256, y = r() * 256, l = 4 + r() * 22, dx = (r() - 0.5) * 4, dark = r() < 0.6;
+    g.strokeStyle = dark ? `rgba(30,15,5,${0.15 + r() * 0.3})` : `rgba(150,100,60,${0.1 + r() * 0.25})`;
+    g.lineWidth = 0.6 + r() * 1.8;
+    for (const [ox, oy] of [[0, 0], [-256, 0], [0, -256], [-256, -256]]) { // draw wrapped copies so the tile is seamless
+      g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + dx, y + oy + l); g.stroke();
+    }
+  }
+  return c.toDataURL('image/jpeg', 0.72);
+})();
+
+const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f15" stop-opacity=".16"/><stop offset="1" stop-color="#173f15" stop-opacity="0"/></radialGradient>
+    <radialGradient id="mass"><stop offset="0" stop-color="#3f7f2f" stop-opacity=".35"/><stop offset=".75" stop-color="#4d8f37" stop-opacity=".25"/><stop offset="1" stop-color="#4d8f37" stop-opacity="0"/></radialGradient>
+    <g id="ml"><path d="M0 0 C8 -6 22 -7 34 0 C22 5 8 5 0 0Z"/><path d="M0 0 C8 -6 22 -7 34 0Z" fill="#fff" fill-opacity=".14"/><path d="M1 0 L33 0" stroke="#000" stroke-opacity=".2" stroke-width=".7"/></g>`;
+
+// Background foliage (~7000 leaves) is painted once into a canvas behind the SVG: panning/zooming a bitmap is
+// cheap, while thousands of live SVG shapes made Chrome re-raster every frame. Repainted on each edit.
+let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
+function paintFoliage(content, ox, oy) {
+  const c = document.getElementById('folc'), token = ++folToken;
+  c.style.width = W + 'px'; c.style.height = H + 'px';
+  if (!content) { c.width = c.height = 0; return; }
+  const k = Math.min(2, Math.sqrt(16e6 / (W * H))), cw = Math.round(W * k), ch = Math.round(H * k);
+  const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}"><defs>${FOL_DEFS}</defs><g transform="translate(${ox} ${oy})">${content}</g></svg>`;
+  const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    if (token !== folToken) return; // a newer render already started
+    c.width = cw; c.height = ch;
+    c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+  };
+  img.src = url;
+}
+
+// Names at busy forks can sit on top of each other. Treat each name as a chain of letter positions; when two
+// chains come too close, slide one further along its branch into free space, or shrink it a little if there's no room.
+function declutter() {
+  const labels = [...svg.querySelectorAll('textPath')].map(tp => {
+    const t = tp.parentElement;
+    return { tp, t, len: document.getElementById(tp.getAttribute('href').slice(1)).getTotalLength() };
+  });
+  const measure = L => {
+    L.fs = parseFloat(L.t.getAttribute('font-size')); L.w = L.t.getComputedTextLength(); L.off = parseFloat(L.tp.getAttribute('startOffset'));
+    L.pts = [];
+    for (let i = 0, n = L.t.getNumberOfChars(); i < n; i++) {
+      try { const a = L.t.getStartPositionOfChar(i), b = L.t.getEndPositionOfChar(i); L.pts.push([a.x, a.y], [(a.x + b.x) / 2, (a.y + b.y) / 2]); } catch { /* glyph not on path */ }
+    }
+    const xs = L.pts.map(p => p[0]), ys = L.pts.map(p => p[1]);
+    L.box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  };
+  const clash = (A, B) => {
+    const gap = (A.fs + B.fs) * 0.5;
+    if (A.box[0] > B.box[2] + gap || B.box[0] > A.box[2] + gap || A.box[1] > B.box[3] + gap || B.box[1] > A.box[3] + gap) return false;
+    for (const p of A.pts) for (const q of B.pts) if (Math.hypot(p[0] - q[0], p[1] - q[1]) < gap) return true;
+    return false;
+  };
+  labels.forEach(measure);
+  for (let pass = 0; pass < 5; pass++) {
+    let changed = false;
+    for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+      const A = labels[i], B = labels[j];
+      if (!A.pts.length || !B.pts.length || !clash(A, B)) continue;
+      const room = L => L.len - L.w / 2 - 3 - L.off; // free path left toward the outer end
+      const pinA = A.tp.dataset.pin, pinB = B.tp.dataset.pin;
+      if (pinA && pinB) continue;
+      const M = pinA ? B : pinB ? A : room(A) >= room(B) ? A : B;
+      if (room(M) > M.fs * 0.6) {
+        M.tp.setAttribute('startOffset', (M.off + Math.min(room(M), M.fs * 1.5)).toFixed(1));
+      } else {
+        const S = pinA ? B : pinB ? A : A.fs >= B.fs ? A : B;
+        if (S.fs < 11) continue; // don't go unreadably small
+        S.t.setAttribute('font-size', (S.fs * 0.88).toFixed(1));
+        S.w = S.t.getComputedTextLength();
+        S.tp.setAttribute('startOffset', Math.min(S.len - S.w / 2 - 3, Math.max(S.w / 2 + 3, S.off)).toFixed(1));
+      }
+      measure(A); measure(B); changed = true;
+    }
+    if (!changed) break;
+  }
+}
+
+function render() {
+  nodes = all(root); nodes.forEach((n, i) => n.i = i);
+  // Trunk = the single-child chain from the eldest ancestor; the canopy fans out from the first fork.
+  const trunk = [root];
+  while (trunk.at(-1).children.length === 1) trunk.push(trunk.at(-1).children[0]);
+  const fork = trunk.at(-1);
+
+  // Every childless person gets one angular slot; parents sit at the middle of their children.
+  let slot = 0;
+  (function place(n, d) {
+    n.d = d;
+    if (!n.children.length) { n.s = slot++ + 0.5; n.n = 1; return; }
+    n.children.forEach(c => place(c, d + 1));
+    n.n = n.children.reduce((t, c) => t + c.n, 0); // descendants at the tips, drives branch thickness
+    n.s = (n.children[0].s + n.children.at(-1).s) / 2;
+  })(fork, 0);
+  const fan = all(fork), L = Math.max(slot, 1);
+  const polar = (r, a) => [r * Math.cos(a), -r * Math.sin(a)];
+  fan.forEach(n => {
+    n.a = (A0 - (A0 - A1) * n.s / L) * DEG;
+    n.r = n.d ? R0 + (n.d - 1) * RING : 0;
+    [n.x, n.y] = polar(n.r, n.a);
+  });
+  nodes.forEach(n => n.fan = false); fan.forEach(n => n.fan = true);
+  (function shift(n, px, py) { // ox/oy = where the user dragged this branch point; children follow
+    n.sx = px + (n === fork ? 0 : n.ox || 0); n.sy = py + (n === fork ? 0 : n.oy || 0);
+    n.x += n.sx; n.y += n.sy;
+    n.children.forEach(c => shift(c, n.sx, n.sy));
+  })(fork, 0, 0);
+  const at = (n, dist, ang) => [n.x + dist * Math.cos(ang), n.y - dist * Math.sin(ang)]; // point beyond a node, outward
+
+  // Canopy oval around every branch tip (leaf tips stick out further).
+  const tips = fan.map(n => at(n, n.leaf ? LEAF : 50, n.a)).concat([[0, 0]]);
+  const xs = tips.map(p => p[0]), ys = tips.map(p => p[1]);
+  const cx0 = Math.min(...xs) - 40, cx1 = Math.max(...xs) + 40, cy0 = Math.min(...ys) - 40, cy1 = Math.max(...ys) + 40;
+  const hasCanopy = fan.length > 1;
+  const trunkLen = Math.max(70 + trunk.length * 34, (hasCanopy ? cy1 : 0) + 60);
+
+  // a strip of sky above the tree is reserved for the family title, so it never covers branches or leaves
+  const titleH = root.title === '' ? 0 : root.subtitle === '' ? 130 : 180;
+  const minX = Math.min(cx0, -160), maxX = Math.max(cx1, 160), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 30;
+  W = maxX - minX + 40; H = maxY - minY + 40;
+  const ox = -minX + 20, oy = -minY + 20;
+
+  const T = trunkLen, cxm = (cx0 + cx1) / 2, cym = (cy0 + cy1) / 2;
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // seeded: foliage stays put
+  const clamp = v => Math.max(0, Math.min(1, v));
+
+  // Branch width: pipe model from the trunk top (90px), never thinner than a name (27px); twigs into leaves taper to 5px.
+  const TRUNK_W = 90, MIN_W = 27;
+  const wOf = n => n === fork ? TRUNK_W : n.leaf ? 5 : Math.max(MIN_W, TRUNK_W * Math.sqrt(n.n / fork.n));
+  const bez = (P, t) => { const u = 1 - t; return [0, 1].map(k => u*u*u*P[0][k] + 3*u*u*t*P[1][k] + 3*u*t*t*P[2][k] + t*t*t*P[3][k]); };
+  const dbez = (P, t) => { const u = 1 - t; return [0, 1].map(k => 3*u*u*(P[1][k]-P[0][k]) + 6*u*t*(P[2][k]-P[1][k]) + 3*t*t*(P[3][k]-P[2][k])); };
+  // tapered ribbon along a curve; small wobble so edges aren't machine-smooth
+  // o.ease: width starts at w0 (parent's width) and settles quickly to w1 -> smooth fork, no step
+  // o.taper: fade to nothing at both ends; o.off/o.bw0/o.bw1: slide sideways by a fraction of the branch's half-width
+  const easeW = (a, b, t) => b + (a - b) * (1 - t) ** 2.2;
+  const ribbon = (P, w0, w1, shift = [0, 0], ph = rnd() * 6, o = {}) => {
+    const L = [], R = [];
+    for (let k = 0; k <= 24; k++) {
+      const t = k / 24, [x0, y0] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1;
+      let w = o.ease ? easeW(w0, w1, t) : w0 + (w1 - w0) * t;
+      if (o.taper) w *= Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.1) / 0.8)));
+      const sd = o.off ? o.off * easeW(o.bw0, o.bw1, t) / 2 : 0;
+      const x = x0 + shift[0] - dy / len * sd, y = y0 + shift[1] + dx / len * sd;
+      const h = w / 2 * (1 + 0.07 * Math.sin(Math.PI * t) * Math.sin(t * 13 + ph));
+      L.push(`${x - dy / len * h} ${y + dx / len * h}`); R.unshift(`${x + dy / len * h} ${y - dx / len * h}`);
+    }
+    return `M${L.join(' L')} L${R.join(' L')} Z`;
+  };
+  const label = n => n.name ? esc(n.name) : '(name)';
+
+  let s = `<defs>
+    <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd16c"/><stop offset=".42" stop-color="#e6f7cf"/><stop offset=".58" stop-color="#ddf2c2"/><stop offset="1" stop-color="#86bb57"/></linearGradient>
+    <radialGradient id="gshadow"><stop offset="0" stop-color="#2d3b1a" stop-opacity=".5"/><stop offset="1" stop-color="#2d3b1a" stop-opacity="0"/></radialGradient>
+    ${FOL_DEFS}
+    <pattern id="barkp" patternUnits="userSpaceOnUse" width="256" height="256"><image href="${BARK}" width="256" height="256"/></pattern>
+  </defs>`;
+  s += `<g transform="translate(${ox} ${oy})">`;
+
+  // ground: canopy shadow + grass tufts
+  s += `<ellipse cx="0" cy="${T + 5}" rx="${Math.max(220, (cx1 - cx0) * 0.38)}" ry="45" fill="url(#gshadow)"/>`;
+  let grass = '';
+  for (let k = 0; k < 90; k++) {
+    const gx = (rnd() - 0.5) * 2 * Math.max(200, (cx1 - cx0) * 0.3), gy = T + 18 + (rnd() - 0.5) * 18, gh = 8 + rnd() * 12, lean = (rnd() - 0.5) * 10;
+    grass += `<path d="M${gx} ${gy} q${lean / 2} ${-gh / 2} ${lean} ${-gh}" stroke="hsl(${90 + rnd() * 25},45%,${28 + rnd() * 15}%)" stroke-width="1.6" fill="none"/>`;
+  }
+  s += grass;
+
+  // mango-style rosette: a bunch of leaves fanning outward from a point, drooping a little under gravity
+const rosette = (rx, ry, out, inner = 0, spread = 210) => {
+  let o = '';
+    const lt = clamp(0.5 - (ry - cym) / (cy1 - cy0) * 0.7 - (rx - cxm) / (cx1 - cx0) * 0.35 - inner);
+    const n = 6 + Math.floor(rnd() * 4);
+    for (let k = 0; k < n; k++) {
+      let dir = out + (k / (n - 1) - 0.5) * spread + (rnd() - 0.5) * 24;
+      dir += (((90 - dir + 540) % 360) - 180) * 0.25; // droop toward the ground
+      const bronze = rnd() < 0.04; // young mango leaves are coppery
+      const col = bronze ? `hsl(${18 + rnd() * 12},55%,${38 + rnd() * 10}%)`
+                         : `hsl(${(95 + rnd() * 25).toFixed(0)},${(38 + rnd() * 18).toFixed(0)}%,${(28 + (lt + (rnd() - 0.5) * 0.3) * 22).toFixed(0)}%)`;
+      o += `<use href="#ml" transform="translate(${rx.toFixed(1)} ${ry.toFixed(1)}) rotate(${dir.toFixed(0)}) scale(${(0.75 + rnd() * 0.55).toFixed(2)})" fill="${col}"/>`;
+    }
+  return o;
+};
+  // thin curved twig so every leaf bunch is visibly attached to wood
+  const twigTo = (sx, sy, tx2, ty2) => {
+    const d = Math.hypot(tx2 - sx, ty2 - sy), k = (rnd() - 0.5) * 0.35;
+    const mx = (sx + tx2) / 2 - (ty2 - sy) * k, my = (sy + ty2) / 2 + (tx2 - sx) * k;
+    return `<path d="M${sx.toFixed(1)} ${sy.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${tx2.toFixed(1)} ${ty2.toFixed(1)}" stroke="#5a3418" stroke-width="${(1.2 + d / 45).toFixed(1)}" fill="none" stroke-linecap="round"/>`;
+  };
+  // canopy shading (leaves themselves are hung on twigs from real branches further down)
+  const ex = (cx1 - cx0) / 2 * 0.93, ey = (cy1 - cy0) / 2 * 0.93;
+  const tipOf = n => n.leaf ? at(n, LEAF / 2, n.a) : [n.x, n.y];
+  let fol = '';
+  if (hasCanopy) {
+    let shade = `<ellipse cx="${cxm}" cy="${cym}" rx="${ex}" ry="${ey}" fill="url(#mass)"/>`;
+    fan.forEach(n => { if (n.d >= 2 || n.leaf) { const [x, y] = tipOf(n); shade += `<circle cx="${x}" cy="${y}" r="${n.leaf ? 85 : 78}" fill="url(#shade)"/>`; } });
+    fol = shade;
+  }
+
+  // wood: roots, trunk, branches — one group so the bark filter gives rough edges + grain
+  let wood = '', light = '', defs = '', names = '', twig = '', sprouts = '';
+  const samples = []; // points on branches (x, y, half-width) that leaves can hang from
+  for (const side of [-1, 1]) for (let k = 0; k < 3; k++) {
+    const sx = side * (28 + k * 12), ex = side * (150 + k * 55 + rnd() * 30), ey = T + 6 + k * 7 + rnd() * 6;
+    wood += `<path d="${ribbon([[sx, T - 40 - k * 6], [sx + side * 20, T - 5], [ex * 0.6, ey - 4], [ex, ey]], 30 - k * 6, 3)}"/>`;
+  }
+  wood += `<path d="M-45 20 C-50 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 50 ${T * .5} 45 20 Q20 -5 0 -15 Q-20 -5 -45 20 Z"/>`;
+  wood += `<circle cx="0" cy="0" r="${TRUNK_W / 2}"/>`;
+  light += `<path d="M-30 25 C-34 ${T * .5} -38 ${T - 40} -60 ${T - 5} L-38 ${T - 5} C-22 ${T - 40} -18 ${T * .5} -14 25 Z"/>`;
+  let ridges = '';
+  for (let k = 0; k < 7; k++) {
+    const rx = -36 + k * 12 + (rnd() - 0.5) * 6;
+    ridges += `<path d="M${rx} ${30 + rnd() * 20} Q${rx + (rnd() - 0.5) * 14} ${T * 0.55} ${rx * 1.6} ${T - 15}" stroke="${k % 2 ? '#2e1a0b' : '#8a5a33'}" stroke-opacity=".45" stroke-width="${1.5 + rnd() * 1.5}" fill="none"/>`;
+  }
+
+  fan.forEach(p => p.children.forEach(c => {
+    const m = p.r + (c.r - p.r) * 0.5;
+    const k1 = p === fork ? [0, -c.r * 0.45] : polar(m, p.a), k2 = polar(m, c.a), bx = c.bx || 0, by = c.by || 0; // bx/by = user bend
+    const P = [[p.x, p.y], [k1[0] + p.sx + bx, k1[1] + p.sy + by], [k2[0] + c.sx + bx, k2[1] + c.sy + by], [c.x, c.y]];
+    c.P = P; c.mx = undefined; // bend handle position is picked in drawHandles, clear of the name
+    const w1 = wOf(c), w0 = wOf(p); // starts at the parent's width, eases down to its own
+    wood += `<path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/>`;
+    if (hasCanopy && !live) { // leaf bunches on short twigs along both sides of the branch, angled forward
+      const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
+      for (let k = 1; k < steps; k++) {
+        const t = k / steps, [bx, by] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1, ta = Math.atan2(dy, dx) / DEG;
+        const half = (w0 + (w1 - w0) * t) / 2, nx = -dy / len, ny = dx / len;
+        samples.push([bx, by, half]);
+        for (const side of [1, -1]) {
+          if (rnd() > 0.65) continue;
+          const off = half + 10 + rnd() * 28, rx = bx + nx * off * side, ry = by + ny * off * side;
+          sprouts += twigTo(bx + nx * half * 0.7 * side, by + ny * half * 0.7 * side, rx, ry) + rosette(rx, ry, ta + side * 60, 0.1, 150);
+        }
+      }
+      samples.push([c.x, c.y, w1 / 2]);
+    }
+    if (!c.children.length && !c.leaf) {
+      // no children: taper into fine twigs with a few leaves instead of a cut-off stump
+      const tip = (da, len, wa, wb) => {
+        const a = c.a + da, Pt = [[c.x, c.y], at(c, len * 0.4, c.a), at(c, len * 0.75, a), at(c, len, a)];
+        wood += `<path d="${ribbon(Pt, wa, wb, [0, 0], c.i + da * 10)}"/>`;
+        for (const r of [-35, 10, 45]) twig += `<use href="#ml" transform="translate(${Pt[3][0].toFixed(1)} ${Pt[3][1].toFixed(1)}) rotate(${(-a / DEG + r).toFixed(0)}) scale(0.9)" fill="hsl(${100 + rnd() * 15},50%,${30 + rnd() * 12}%)"/>`;
+      };
+      tip(0, 75, w1, 1.5); tip(0.12, 60, 8, 1); tip(-0.12, 60, 8, 1);
+    }
+    if (c.leaf || (live && !liveKeep.has(c))) return; // while dragging, only the moved branch keeps its names (fast)
+    { // soft highlight on the side facing the light (upper-left), fading out at both ends so forks don't show stripes
+      const [mdx, mdy] = dbez(P, 0.5), side = mdy - mdx >= 0 ? 1 : -1;
+      light += `<path d="${ribbon(P, w0 * 0.28, w1 * 0.28, [0, 0], c.i * 2.4, { ease: true, taper: true, off: side * 0.38, bw0: w0, bw1: w1 })}"/>`;
+    }
+    // name rides along the branch; path reversed where it heads left so text is never upside down
+    const fwd = dbez(P, 0.68)[0] >= 0, Q = fwd ? P : [...P].reverse();
+    defs += `<path id="b${c.i}" d="M${Q[0]} C${Q[1]} ${Q[2]} ${Q[3]}"/>`;
+    names += `<g data-i="${c.i}"><text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="#2a1608" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text></g>`;
+  }));
+  let inner = '', ends = '';
+  if (hasCanopy && !live) {
+    // fill gaps in the crown, but only within reach of a branch, hung on a twig from it (nothing floats in the air)
+    for (let gy = cy0; gy < cy1; gy += 56) for (let gx = cx0; gx < cx1; gx += 56) {
+      const x = gx + (rnd() - 0.5) * 55, y = gy + (rnd() - 0.5) * 55, ang = Math.atan2(-y, x) / DEG;
+      if (((x - cxm) / ex) ** 2 + ((y - cym) / ey) ** 2 > 1 || Math.hypot(x, y) < 120 || (ang < -25 && ang > -155)) continue;
+      let best = null, bd = 1e9;
+      for (const sm of samples) { const d = Math.hypot(x - sm[0], y - sm[1]) - sm[2]; if (d < bd) { bd = d; best = sm; } }
+      if (!best || bd > 75) continue;
+      const a2 = Math.atan2(y - best[1], x - best[0]);
+      inner += twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y) + rosette(x, y, a2 / DEG, 0.22);
+    }
+    // bright bunches at every outer branch end and named leaf, each on a twig from the branch end
+    fan.forEach(n => {
+      if (n.d < 2 && !n.leaf) return;
+      const [x, y] = tipOf(n), R = n.leaf ? 65 : 60;
+      for (let r = 0; r < (n.leaf ? 4 : 3); r++) {
+        const ang = rnd() * 6.283, dist = 15 + Math.sqrt(rnd()) * R * 0.7, rx = x + Math.cos(ang) * dist, ry = y + Math.sin(ang) * dist;
+        ends += twigTo(n.x, n.y, rx, ry) + rosette(rx, ry, -n.a / DEG);
+      }
+    });
+  }
+  fol += inner + sprouts + ends;
+  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g>${ridges}<g fill="#b07a48" opacity=".3">${light}</g>${twig}${names}`;
+
+  fan.forEach(n => {
+    if (n.d === 0 || !n.leaf) return;
+    const noText = live && !liveKeep.has(n); // while dragging, other leaves keep their shape but skip text (fast)
+    const [lx, ly] = at(n, LEAF / 2, n.a), fs = Math.min(16, 130 / Math.max(n.name.length, 1)) // shrinks only for long names so they stay inside the leaf;
+    s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-n.a / DEG}) scale(${LEAF_S})">
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(n.a) * 2.5 - Math.sin(n.a) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(n.a) * 2.5 + Math.cos(n.a) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
+      <path d="M-60 4 Q-53 1 -46 0" stroke="#6b4a22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="url(#lf)" stroke="#4f8a2f" stroke-opacity=".8" stroke-width="1"/>
+      <path d="M-44 -1 C-25 -15 10 -19 46 -4 C10 -11 -22 -7 -44 -1Z" fill="#fff" fill-opacity=".22"/>
+      <path d="M-46 0 Q2 -4 52 -3" stroke="#78ab50" stroke-width="1.4" fill="none"/>
+      <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="#86b85d" stroke-opacity=".55" stroke-width=".8" fill="none"/>
+      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(n.a) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e3f5cb" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}</text>`}</g>`;
+  });
+  // ancestors written up the trunk, eldest at the bottom
+  trunk.forEach((n, k) => {
+    s += `<g data-i="${n.i}"><text class="lbl" x="0" y="${32 + (trunk.length - 1 - k) * 34}" text-anchor="middle" dominant-baseline="central" font-size="18" font-weight="700" fill="#fff3dc" stroke="#2e1a0b" stroke-width="4" paint-order="stroke">${n.name ? esc(n.name) : '(tap to name)'}</text></g>`;
+  });
+  // family title in the top-left sky (click to edit)
+  const title = root.title ?? 'રાદડિયા પરિવાર', subtitle = root.subtitle ?? 'Radadiya Parivar';
+  if (titleH) s += `<g id="title" style="cursor:pointer"><text x="${minX + 50}" y="${minY + 95}" font-size="72" font-weight="700" fill="#4a2c12" stroke="#fffaf0" stroke-width="6" stroke-linejoin="round" paint-order="stroke">${esc(title)}</text>`
+     + (subtitle ? `<text x="${minX + 54}" y="${minY + 140}" font-size="32" font-style="italic" fill="#6b4a22" stroke="#fffaf0" stroke-width="4" paint-order="stroke" letter-spacing="2">${esc(subtitle)}</text>` : '')
+     + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
+  s += '<g id="handles"></g></g>';
+
+  svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  // Text on a curve is cut off where the curve ends: measure each branch name and slide (or shrink) it to fit fully.
+  for (const tp of svg.querySelectorAll('textPath')) {
+    const t = tp.parentElement, path = document.getElementById(tp.getAttribute('href').slice(1));
+    const len = path.getTotalLength();
+    let w = t.getComputedTextLength();
+    if (w > len * 0.92) { t.setAttribute('font-size', (parseFloat(t.getAttribute('font-size')) * len * 0.92 / w).toFixed(1)); w = len * 0.92; }
+    const want = len * parseFloat(tp.getAttribute('startOffset')) / 100;
+    tp.setAttribute('startOffset', Math.min(len - w / 2 - 3, Math.max(w / 2 + 3, want)).toFixed(1));
+  }
+  declutter();
+  if (!live) paintFoliage(fol, ox, oy);
+  // keep the view still when the drawing's extents change (e.g. a branch dragged outward)
+  if (prevO) { tx -= (ox - prevO[0]) * z; ty -= (oy - prevO[1]) * z; applyZoom(); }
+  prevO = [ox, oy];
+  drawHandles();
+  const wrap = document.getElementById('wrap');
+  wrap.style.width = W + 'px'; wrap.style.height = H + 'px'; wrap.style.setProperty('--ar', W / H);
+}
+function update() {
+  const now = ser();
+  if (now !== last) { past.push(last); if (past.length > 100) past.shift(); future = []; last = now; }
+  save(); saveHist(); render(); syncUndo();
+}
+
+// ---- inline editor panel (no browser pop-ups; Undo covers mistakes) ----
+function closeMenu() { menu.style.display = 'none'; }
+function openMenu(n, x, y) {
+  const canLeaf = !n.children.length && n !== root;
+  menu.innerHTML = `
+    <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
+    <div id="mAddRow" class="r" ${n.leaf ? 'hidden' : ''}>Add <input id="mCount" type="number" min="1" max="50" value="1"> children <button id="mAdd">Add</button></div>
+    <div id="mKids"></div>
+    ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${n.leaf ? 'checked' : ''}> 🍃 Leaf (last generation)</label>` : ''}
+    <div class="r end">${n !== root ? '<button id="mDel" title="Removes everyone below too (Undo brings it back)">🗑 Remove</button>' : ''}${['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n) ? '<button id="mShape" title="Put this branch back to its automatic shape">↺ Reset shape</button>' : ''}<span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
+  const $ = id => document.getElementById(id), kids = $('mKids');
+  const save = () => {
+    n.name = $('mName').value.trim();
+    const names = [...kids.querySelectorAll('input')].map(i => i.value.trim());
+    if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name })); }
+    else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
+    closeMenu(); update();
+  };
+  $('mAdd').onclick = () => {
+    const k = Math.max(1, Math.min(50, parseInt($('mCount').value) || 1));
+    const old = [...kids.querySelectorAll('input')].map(i => i.value); // keep names already typed
+    kids.innerHTML = Array.from({ length: k }, (_, i) => `<input placeholder="Child ${i + 1} name" value="${esc(old[i] || '')}">`).join('');
+    kids.querySelector('input').focus();
+  };
+  $('mCount').oninput = () => { if (parseInt($('mCount').value) > 0) { $('mAdd').click(); $('mCount').focus(); } }; // boxes follow the number
+  if ($('mLeaf')) $('mLeaf').onchange = () => { $('mAddRow').hidden = $('mLeaf').checked; if ($('mLeaf').checked) kids.innerHTML = ''; };
+  if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
+  if ($('mDel')) $('mDel').onclick = () => { for (const p of nodes) p.children = p.children.filter(c => c !== n); closeMenu(); update(); };
+  $('mClose').onclick = closeMenu;
+  $('mSave').onclick = save;
+  // Enter: next child box, or save; Esc: cancel
+  menu.onkeydown = e => {
+    if (e.isComposing || e.keyCode === 229) return; // IME (Gujarati/Indic typing) is choosing a word
+    if (e.key === 'Escape') return closeMenu();
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (e.target.id === 'mCount') return $('mAdd').click();
+    const next = e.target.parentElement === kids && e.target.nextElementSibling;
+    next ? next.focus() : save();
+  };
+  menu.style.display = 'flex';
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  $('mName').focus(); $('mName').select();
+}
+function openTitle(x, y) {
+  menu.innerHTML = `
+    <label class="f">Title<input id="tTitle" value="${esc(root.title ?? 'રાદડિયા પરિવાર')}"></label>
+    <label class="f">Subtitle<input id="tSub" value="${esc(root.subtitle ?? 'Radadiya Parivar')}" placeholder="(optional)"></label>
+    <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
+  const save = () => { root.title = document.getElementById('tTitle').value.trim(); root.subtitle = document.getElementById('tSub').value.trim(); closeMenu(); update(); };
+  document.getElementById('mClose').onclick = closeMenu;
+  document.getElementById('mSave').onclick = save;
+  menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter') { e.preventDefault(); save(); } };
+  menu.style.display = 'flex';
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  document.getElementById('tTitle').focus();
+}
+svg.addEventListener('click', e => {
+  if (e.target.closest('#title') && !dragMoved) { e.stopPropagation(); return openTitle(e.clientX, e.clientY); }
+  const g = e.target.closest('[data-i]');
+  if (!g || dragMoved) return;
+  e.stopPropagation();
+  openMenu(nodes[+g.dataset.i], e.clientX, e.clientY);
+});
+scroller.addEventListener('click', e => { if (!e.target.closest('[data-i]')) closeMenu(); });
+
+// ---- zoom & pan: GPU transform (no relayout per step), sharp redraw once you stop ----
+let tx = 0, ty = 0, settle;
+const wrapEl = document.getElementById('wrap');
+// The tree stays on its own GPU layer, so panning/zooming just moves pixels (no repaint of ~5000 leaves).
+// After zooming stops, re-rasterise once at the new scale so it isn't blurry.
+let lastZ = z, frame = 0;
+function applyZoom() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    wrapEl.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    if (z === lastZ) return;
+    lastZ = z;
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      drawHandles();
+      wrapEl.style.willChange = 'auto';
+      requestAnimationFrame(() => requestAnimationFrame(() => wrapEl.style.willChange = 'transform'));
+    }, 400);
+  });
+}
+function fit() {
+  z = Math.min(scroller.clientWidth / W, scroller.clientHeight / H, 1);
+  tx = (scroller.clientWidth - W * z) / 2; ty = (scroller.clientHeight - H * z) / 2;
+  applyZoom();
+}
+function zoomBy(f, mx = scroller.clientWidth / 2, my = scroller.clientHeight / 2) {
+  const nz = Math.min(4, Math.max(0.05, z * f));
+  tx = mx - (mx - tx) * nz / z; ty = my - (my - ty) * nz / z; z = nz; // keep the point under the cursor fixed
+  applyZoom();
+}
+// wheel: zoom proportional to the scroll amount (trackpads send many tiny deltas), batched per frame
+let wheelAcc = 0, wheelAt = null;
+scroller.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = scroller.getBoundingClientRect();
+  wheelAcc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+  if (!wheelAt) requestAnimationFrame(() => {
+    zoomBy(Math.exp(-wheelAcc * 0.0015), wheelAt[0], wheelAt[1]);
+    wheelAcc = 0; wheelAt = null;
+  });
+  wheelAt = [e.clientX - r.left, e.clientY - r.top];
+}, { passive: false });
+let drag = null, dragMoved = false, shapeDrag = null, liveFrame = 0, labelDrag = null;
+scroller.addEventListener('dragstart', e => e.preventDefault());
+scroller.addEventListener('mousedown', e => {
+  if (e.button !== 0) return;
+  e.preventDefault(); // no text selection / native drag of names, which would swallow the mouse moves
+  getSelection().removeAllRanges();
+  dragMoved = false;
+  const lbl = shaping && e.target.closest('[data-i]');
+  const tp = lbl && lbl.querySelector('textPath');
+  if (tp) { // grab a branch name: it slides along its own branch
+    labelDrag = { n: nodes[+lbl.dataset.i], tp, text: tp.parentElement, path: document.getElementById(tp.getAttribute('href').slice(1)), x: e.clientX, y: e.clientY };
+    labelDrag.len = labelDrag.path.getTotalLength();
+    return;
+  }
+  const h = shaping && e.target.closest('[data-h]');
+  if (h) { // grab a shape handle: j = branch point, b = bend
+    const n = nodes[+h.dataset.h.slice(1)], bend = h.dataset.h[0] === 'b';
+    liveKeep = new Set(all(n));
+    shapeDrag = { n, bend, x: e.clientX, y: e.clientY, a: bend ? [n.bx || 0, n.by || 0] : [n.ox || 0, n.oy || 0] };
+    return;
+  }
+  drag = { x: e.clientX, y: e.clientY, tx, ty };
+});
+addEventListener('mousemove', e => {
+  const g = shapeDrag || drag || labelDrag;
+  if (!g) return;
+  if (!dragMoved && Math.abs(e.clientX - g.x) + Math.abs(e.clientY - g.y) > 4) {
+    dragMoved = true; dragcover.style.display = 'block';
+    if (shapeDrag) folc.style.opacity = '.35'; // leaves catch up on release
+  }
+  if (labelDrag) {
+    if (!dragMoved) return;
+    // nearest point on the branch curve to the mouse (in the curve's own coordinates)
+    const { n, tp, text, path, len } = labelDrag, m = text.getScreenCTM().inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+    let best = 0, bd = Infinity;
+    for (let k = 0; k <= 80; k++) { const p = path.getPointAtLength(len * k / 80), d = (p.x - q.x) ** 2 + (p.y - q.y) ** 2; if (d < bd) { bd = d; best = k / 80; } }
+    const w = text.getComputedTextLength(), at = Math.min(len - w / 2 - 3, Math.max(w / 2 + 3, best * len));
+    tp.setAttribute('startOffset', at.toFixed(1)); // live, no full redraw needed
+    n.lt = +(tp.dataset.fwd === '1' ? at / len : 1 - at / len).toFixed(3);
+    return;
+  }
+  if (shapeDrag) {
+    if (!dragMoved) return;
+    const { n, bend, a } = shapeDrag, dx = (e.clientX - g.x) / z, dy = (e.clientY - g.y) / z;
+    if (bend) { n.bx = a[0] + dx; n.by = a[1] + dy; } else { n.ox = a[0] + dx; n.oy = a[1] + dy; }
+    if (!liveFrame) liveFrame = requestAnimationFrame(() => { liveFrame = 0; live = true; render(); live = false; });
+    return;
+  }
+  tx = drag.tx + e.clientX - drag.x; ty = drag.ty + e.clientY - drag.y;
+  applyZoom();
+});
+addEventListener('mouseup', () => {
+  if (shapeDrag && dragMoved) {
+    cancelAnimationFrame(liveFrame); liveFrame = 0;
+    for (const k of ['ox', 'oy', 'bx', 'by']) if (Math.abs(shapeDrag.n[k] || 0) < 0.5) delete shapeDrag.n[k];
+    folc.style.opacity = '';
+    update(); // saves, adds an Undo step, repaints leaves
+  }
+  if (labelDrag && dragMoved) update(); // saves the name's spot + Undo step
+  labelDrag = null; shapeDrag = null; drag = null; dragcover.style.display = 'none';
+});
+
+// ---- shape mode: yellow dot = move a branch point (everyone below follows), white dot = bend the branch ----
+function drawHandles() {
+  const g = document.getElementById('handles');
+  if (!g) return;
+  if (!shaping) { g.innerHTML = ''; return; }
+  const r = 9 / z, sw = 2 / z; // constant size on screen
+  // bend dot: first spot along the branch that isn't on top of any name
+  const cubic = (P, t) => { const u = 1 - t; return [0, 1].map(k => u*u*u*P[0][k] + 3*u*u*t*P[1][k] + 3*u*t*t*P[2][k] + t*t*t*P[3][k]); };
+  const letters = [];
+  for (const tp of svg.querySelectorAll('textPath')) {
+    const t = tp.parentElement, fs = parseFloat(t.getAttribute('font-size'));
+    for (let i = 0; i < t.getNumberOfChars(); i++) { try { const a = t.getStartPositionOfChar(i); letters.push([a.x, a.y, fs]); } catch { /* off path */ } }
+  }
+  for (const n of nodes) {
+    if (!n.fan || !n.P) continue;
+    const free = ([x, y]) => !letters.some(([lx, ly, fs]) => Math.hypot(lx - x, ly - y) < fs + r);
+    [n.mx, n.my] = [0.25, 0.12, 0.4, 0.88, 0.55, 0.06].map(tt => cubic(n.P, tt)).find(free) || cubic(n.P, 0.1);
+  }
+  let h = '';
+  for (const n of nodes) if (n.fan && n.d > 0) h += `<circle data-h="b${n.i}" cx="${n.mx}" cy="${n.my}" r="${r * 0.75}" fill="#fff" stroke="#4a2c12" stroke-width="${sw}"><title>Drag to bend</title></circle>`;
+  for (const n of nodes) if (n.fan && n.d > 0) h += `<circle data-h="j${n.i}" cx="${n.x}" cy="${n.y}" r="${r}" fill="#ffc933" stroke="#4a2c12" stroke-width="${sw}"><title>Drag to move ${esc(n.name || 'branch')}</title></circle>`;
+  g.innerHTML = h;
+}
+function toggleShape() {
+  shaping = !shaping;
+  document.getElementById('shapeBtn').classList.toggle('on', shaping);
+  svg.classList.toggle('shaping', shaping);
+  document.getElementById('resetShapes').hidden = !shaping;
+  document.getElementById('hint').textContent = shaping
+    ? 'Shape mode: drag yellow dots to move a branch · white dots to bend it · drag a name to slide it along its branch'
+    : 'Click any name to edit / add children · wheel to zoom · drag to move';
+  drawHandles();
+}
+function resetShapes() {
+  for (const n of nodes) for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k];
+  update();
+}
+
+// Print: CSS in @media print scales the tree to the paper (svg viewBox + canvas at 100%).
+
+
+addEventListener('resize', fit);
+render(); fit(); syncUndo();
+document.fonts.ready.then(() => render());
+</script>
+</body>
+</html>
