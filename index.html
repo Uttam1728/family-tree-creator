@@ -44,6 +44,17 @@
   svg g[data-i][transform*="scale"]:hover .lbl { fill: #2f6f12; }
   #menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 300px; box-sizing: border-box; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
   #menu input:not([type=checkbox]) { font: inherit; padding: 5px 7px; border: 1px solid #b89a7a; border-radius: 6px; }
+  #menu .tree-list { display: flex; flex-direction: column; gap: 8px; }
+  #menu .tree-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 10px; border: 1px solid #dfc7aa; border-radius: 8px; }
+  #menu .tree-row.current { border-color: #8a6539; background: #f7eedf; }
+  #menu .tree-info { min-width: 0; overflow-wrap: anywhere; }
+  #menu .tree-info b, #menu .tree-info small { display: block; }
+  #menu .tree-info small { margin-top: 3px; font: 12px/1.4 system-ui, sans-serif; color: #795b3b; }
+  #menu .tree-row button, #menu .tree-new { min-height: 40px; }
+  #menu .tree-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+  #menu .tree-error, #treeStoreStatus { color: #a43219; }
+  #treeStoreStatus { font: 12px/1.4 system-ui, sans-serif; }
+  #treeStoreStatus[hidden] { display: none; }
   #menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
   #menu .r { display: flex; gap: 6px; align-items: center; }
   #menu select { font: inherit; flex: 1; min-width: 0; padding: 4px; }
@@ -150,13 +161,15 @@
   <button class="viewonly" onclick="sendTree()" title="Send this family tree on WhatsApp">📤 Share</button>
   <button id="meBtn" onclick="openFindMe(event.clientX, event.clientY + 20); event.stopPropagation()" title="Pick yourself to see what you call everyone">👤 Find yourself</button>
   <button id="meExit" onclick="setMe(null)" hidden aria-label="Back to normal view" title="Back to normal view">← Back</button>
+  <button id="treesBtn" class="edit" onclick="openMyTrees(event.clientX, event.clientY + 20); event.stopPropagation()" title="Open your saved family trees">🌳 My trees</button>
+  <small id="treeStoreStatus" class="edit" role="status" hidden></small>
   <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
   <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
   <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
   <button id="redoBtn" class="edit" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
   <span class="sep edit"></span>
-  <button class="edit" onclick="startOver(fresh())" title="Start a new, empty tree (Undo brings it back)">Reset</button>
-  <button class="edit" onclick="startOver(sample())" title="Load the Radadiya family tree">Test data</button>
+  <button class="edit" onclick="openNewTree(event.clientX, event.clientY + 20); event.stopPropagation()" title="Start another family tree">+ New tree</button>
+  <button class="edit" onclick="startOver(sample())" title="Load a small sample family tree">Sample tree</button>
   <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button><span id="syncStat" class="edit"></span>
   <span class="sep"></span>
   <button onclick="openFind(event.clientX, event.clientY + 20); event.stopPropagation()" title="Find a person, or see how two people are related">🔍 Find</button>
@@ -177,8 +190,8 @@
 // Fan geometry: branches spread from the trunk top, from A0° (left, a bit below horizon) over the top to A1° (right).
 const R0 = 200, RING = 110, LEAF_S = 1.2, LEAF = 92 * LEAF_S, A0 = 200, A1 = -20, DEG = Math.PI / 180;
 const fresh = () => ({ name: '', leaf: false, children: [] });
-// Test data: the family tree as entered and shaped in the app (incl. hand-bent branches).
-const SAMPLE = {"name":"ગોવિંદબાપા","leaf":false,"children":[{"name":"વસતાબાપા","leaf":false,"children":[{"name":"હિરજીબાપા","leaf":false,"children":[{"name":"નરશીબાપા","leaf":false,"children":[{"name":"પ્રેમજીબાપા","leaf":false,"children":[{"name":"ગોબરબાપા","leaf":false,"children":[{"name":"કરશનબાપા","leaf":false,"children":[{"name":"પરશોતમભાઈ","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]},{"name":"હસમુખભાઈ","leaf":false,"children":[{"name":"તીર્થ","leaf":true,"children":[]}]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"વિપુલ","leaf":false,"children":[{"name":"વિશ્વ","leaf":true,"children":[]}]},{"name":"વિજય","leaf":true,"children":[]}]},{"name":"ચંદુભાઈ","leaf":false,"children":[{"name":"વિરલ","leaf":true,"children":[]},{"name":"જેમિસ","leaf":true,"children":[]}]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]}]}]},{"name":"માધાબાપા","leaf":false,"children":[{"name":"ખોડાબાપા","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"કાળુભાઈ","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":true,"children":[]},{"name":"ચતુરભાઈ","leaf":false,"children":[{"name":"હરેશ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]},{"name":"મહેશ","leaf":false,"children":[{"name":"પ્રિત","leaf":true,"children":[]},{"name":"એલીશ","leaf":true,"children":[]}]}]},{"name":"જયસુખભાઈ","leaf":false,"children":[{"name":"નરેશ","leaf":true,"children":[]},{"name":"દિલીપ","leaf":true,"children":[]}]}]},{"name":"બાબુબાપા","leaf":false,"children":[{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"સંજયભાઈ","leaf":true,"children":[]},{"name":"જગદીશભાઈ","leaf":false,"children":[{"name":"હર્ષિલ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"દિલીપ","leaf":true,"children":[]},{"name":"મિલન","leaf":true,"children":[]}]}]},{"name":"છગનબાપા","leaf":false,"children":[{"name":"ઉકાભાઈ","leaf":false,"children":[{"name":"દર્શક","leaf":true,"children":[]}]}]},{"name":"નનુબાપા","leaf":false,"children":[{"name":"રમણીકભાઈ","leaf":false,"children":[{"name":"નિલેશ","leaf":true,"children":[]},{"name":"કેતન","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":false,"children":[{"name":"પ્રશાંત","leaf":true,"children":[]},{"name":"અવધીશ","leaf":true,"children":[]}]}]}]}]},{"name":"બેચરબાપા","leaf":false,"children":[{"name":"વલ્લભબાપા","leaf":false,"children":[{"name":"લાલજીભાઈ","leaf":false,"children":[{"name":"ભરતભાઈ","leaf":true,"children":[],"ox":-3.5521684057432688,"oy":-24.36630017217378},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"દિપ","leaf":true,"children":[]},{"name":"અખિલ","leaf":true,"children":[]}]}],"lt":0.701},{"name":"બાલુભાઈ","leaf":false,"children":[{"name":"ધર્મેશભાઈ","leaf":false,"children":[{"name":"દર્શિત","leaf":true,"children":[]}]}],"lt":0.693},{"name":"મધુભાઈ","leaf":false,"children":[{"name":"રાજેશભાઈ","leaf":false,"children":[{"name":"ઉપાંગ","leaf":true,"children":[]}],"lt":0.651},{"name":"મનિષભાઈ","leaf":true,"children":[],"ox":14.789047197507085,"oy":-40.973285128984166,"lt":0.662}],"lt":0.737},{"name":"ઘનશ્યામભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"નિરવ","leaf":true,"children":[]}],"lt":0.7}]},{"name":"કાળાબાપા","leaf":false,"children":[{"name":"આંબાભાઈ","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"હયાન","leaf":true,"children":[]}]}],"ox":-5.75,"oy":-3.25,"bx":-8.5,"lt":0.779},{"name":"રજનીભાઈ","leaf":false,"children":[{"name":"શ્વેત","leaf":true,"children":[]}],"ox":9.25,"oy":-8.75,"bx":7,"by":3.5,"lt":0.762}]}]}]},{"name":"ભગવાનબાપા","leaf":false,"children":[{"name":"રામજીબાપા","leaf":false,"children":[{"name":"વાલજીબાપા","leaf":false,"children":[{"name":"કનુભાઈ","leaf":false,"children":[{"name":"ભાવેશ","leaf":false,"children":[{"name":"આર્યન","leaf":true,"children":[]}]},{"name":"જયસુખ","leaf":true,"children":[]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"શરદ","leaf":true,"children":[]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"ભચલાલ","leaf":true,"children":[]},{"name":"નિલેશ","leaf":true,"children":[]}]},{"name":"પ્રવિણભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"દેવ","leaf":true,"children":[]}]},{"name":"પિયુષ","leaf":true,"children":[]}]}]}]}]},{"name":"ગલાબાપા","leaf":false,"children":[{"name":"દુદાબાપા","leaf":true,"children":[]},{"name":"લવાબાપા","leaf":false,"children":[{"name":"કડવાબાપા","leaf":false,"children":[{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"કલ્પેશભાઈ","leaf":false,"children":[{"name":"મીર","leaf":true,"children":[]}]}]},{"name":"મગનભાઈ","leaf":false,"children":[{"name":"મથુરભાઈ","leaf":false,"children":[{"name":"વિવાન","leaf":true,"children":[]}]},{"name":"ચિરાગભાઈ","leaf":false,"children":[{"name":"હિવાન","leaf":true,"children":[]}]}]},{"name":"ભરતભાઈ","leaf":false,"children":[{"name":"અંકુરભાઈ","leaf":true,"children":[]}]}],"bx":6.2270625166656295,"by":-3.151112003272194},{"name":"રાજાભાઈ","leaf":false,"children":[{"name":"મુકેશભાઈ","leaf":false,"children":[{"name":"અનુપ","leaf":true,"children":[]}]},{"name":"અશ્વિનભાઈ","leaf":true,"children":[]}],"bx":7.4809280460394785,"by":2.557040377318579}]},{"name":"જીવાબાપા","leaf":false,"children":[{"name":"મઘાબાપા","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"નિકુંજ","leaf":true,"children":[]},{"name":"સાહિલ","leaf":true,"children":[]}],"ox":3.311839098848694,"oy":-10.266701206430952,"lt":0.707},{"name":"કિશોરભાઈ","leaf":false,"children":[{"name":"મયંક","leaf":true,"children":[]}],"ox":16.559195494243472,"oy":17.552747223898077,"lt":0.725}]}]}]}]}]}]}]};
+// A small fictional family for first visits and the Sample tree button.
+const SAMPLE = {"name":"હરિબાપા","leaf":false,"children":[{"name":"રમેશભાઈ","leaf":false,"children":[{"name":"મહેશભાઈ","leaf":false,"children":[{"name":"નિરવ","leaf":false,"children":[{"name":"કૃશ","leaf":true,"children":[]}]},{"name":"આરવ","leaf":false,"children":[{"name":"વેદ","leaf":true,"children":[]}]}]},{"name":"સુરેશભાઈ","leaf":false,"children":[{"name":"જય","leaf":false,"children":[{"name":"અંશ","leaf":true,"children":[]}]},{"name":"દેવ","leaf":false,"children":[{"name":"નીલ","leaf":true,"children":[]}]}]},{"name":"દિનેશભાઈ","leaf":false,"children":[{"name":"યશ","leaf":false,"children":[{"name":"ઓમ","leaf":true,"children":[]}]},{"name":"ધ્રુવ","leaf":false,"children":[{"name":"ઈશાન","leaf":true,"children":[]}]}]}]}],"title":"મારો પરિવાર","subtitle":"Sample family"};
 const sample = () => structuredClone(SAMPLE);
 // Shared link /s/<key>: read-only view of someone's tree, loaded from the server; never touches this browser's own tree.
 const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
@@ -193,11 +206,28 @@ const clean = t => {
   for (const k of ['title', 'subtitle']) if (typeof t?.[k] === 'string') n[k] = t[k];
   return n;
 };
-let root = viewKey ? { ...fresh(), name: '…' } : JSON.parse(localStorage.getItem('familyTree') || 'null') || sample(); // first visit: show the family, not an empty stump
+// The catalogue owns each tree and its link; legacy keys mirror the open tree.
+const readStored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; } };
+const readTrees = () => {
+  const value = readStored('familyTrees', null);
+  return value?.version === 1 && Array.isArray(value.trees) ? value : { version: 1, active: null, trees: [] };
+};
+const newTreeId = () => globalThis.crypto?.randomUUID?.() || 'tree-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+const initialTrees = viewKey ? null : readTrees();
+const initialTree = initialTrees?.trees.find(t => t.id === initialTrees.active && typeof t.tree === 'string');
+let currentTreeId = initialTree?.id || newTreeId(), treeEpoch = 0;
+const noLink = () => ({ key: '', saved: '', base: 0 });
+let activeLink = initialTree ? { ...noLink(), ...initialTree.link } : {
+  key: localStorage.getItem('shareKey') || '', saved: localStorage.getItem('shareSaved') || '', base: localStorage.getItem('shareBase') || 0
+};
+let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.parse(initialTree.tree)) : readStored('familyTree', null) || sample();
+const treeHistories = new Map();
+const treeContext = () => ({ id: currentTreeId, epoch: treeEpoch });
+const sameTree = ctx => ctx.id === currentTreeId && ctx.epoch === treeEpoch;
 const ser = () => JSON.stringify(root, ['name', 'leaf', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
-const save = () => viewKey || localStorage.setItem('familyTree', ser());
+const save = () => viewKey ? true : saveCurrentTree();
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
-const hist = JSON.parse(localStorage.getItem('familyTreeHistory') || '{}');
+const hist = initialTree && localStorage.getItem('familyTree') !== initialTree.tree ? {} : readStored('familyTreeHistory', {});
 let past = hist.past || [], future = hist.future || [], last = ser();
 const saveHist = () => { if (viewKey) return; try { localStorage.setItem('familyTreeHistory', JSON.stringify({ past, future })); } catch { past.splice(0, past.length >> 1); } };
 function restore(json) { last = json; root = JSON.parse(json); save(); saveHist(); render(); syncUndo(); scheduleSync(); }
@@ -773,15 +803,27 @@ async function snapshot() {
 // device last saw, so edits made meanwhile on another device are never silently overwritten.
 const secretsOf = () => JSON.parse(localStorage.getItem('shareSecrets') || '{}');
 const secretOf = key => secretsOf()[key] || localStorage.getItem('shareSecret'); // 'shareSecret' = links made before per-link secrets
-let syncTimer = null, syncing = false, syncState = '';
+let syncTimer = null, syncing = false, syncState = '', syncJob = 0;
 async function pushShare(key, secret, opts = {}) {
-  const tree = ser(), image = await snapshot().catch(() => undefined); // no picture (browser refused) = plain preview
-  const base = +localStorage.getItem('shareBase') || undefined;
-  const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret, image, base: key === localStorage.getItem('shareKey') ? base : undefined, ...opts }) });
+  const ctx = treeContext(), tree = ser(), linkBefore = { ...activeLink };
+  const image = await snapshot().catch(() => undefined);
+  if (!readTrees().trees.some(t => t.id === ctx.id)) throw new Error('This tree was removed from My trees');
+  const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+    key, tree, secret, image, base: key === linkBefore.key ? (+linkBefore.base || undefined) : undefined, ...opts
+  }) });
   const res = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(res.error || 'Could not save the link'), { status: r.status });
   localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), [res.key]: secret }));
-  localStorage.setItem('shareKey', res.key); localStorage.setItem('shareSaved', tree); localStorage.setItem('shareBase', res.savedAt);
+  const link = { key: res.key, saved: tree, base: res.savedAt };
+  const catalog = readTrees(), item = catalog.trees.find(t => t.id === ctx.id);
+  const validLink = item && (!item.link?.key || item.link.key === linkBefore.key || item.link.key === res.key)
+    && !(item.link?.key === res.key && +item.link.base > +res.savedAt);
+  if (validLink) { item.link = link; localStorage.setItem('familyTrees', JSON.stringify(catalog)); }
+  // Returning to this tree while its request is pending still needs the new base.
+  if (validLink && ctx.id === currentTreeId) {
+    activeLink = link; save();
+    if (!sameTree(ctx)) scheduleSync();
+  }
   return res.key;
 }
 const STATUS = { // header chip / Share box line
@@ -792,36 +834,42 @@ const STATUS = { // header chip / Share box line
 };
 function setSync(st) {
   syncState = st;
-  const chip = document.getElementById('syncStat'), key = localStorage.getItem('shareKey');
+  const chip = document.getElementById('syncStat'), key = activeLink.key;
   chip.textContent = STATUS[st] && key ? `🔗 ${key} · ${STATUS[st][0]}` : ''; chip.dataset.st = st;
   const line = document.getElementById('sStatus');
   if (line) { line.innerHTML = STATUS[st]?.[1] || ''; wireChanged(); }
 }
 function scheduleSync(delay = 4000) {
-  const key = localStorage.getItem('shareKey');
+  const key = activeLink.key;
   if (viewKey || !key || !secretOf(key)) return setSync('');
   clearTimeout(syncTimer);
   if (syncState === 'changed') return; // waiting for "Load latest" / "Keep mine"
-  if (ser() === localStorage.getItem('shareSaved')) return setSync('ok');
+  if (ser() === activeLink.saved) return setSync('ok');
   setSync('pending'); syncTimer = setTimeout(runSync, delay);
 }
 async function runSync(opts) {
-  const key = localStorage.getItem('shareKey');
-  if (!key) return;
+  const key = activeLink.key;
+  if (viewKey || !key) return;
   if (syncing) { syncTimer = setTimeout(runSync, 1500); return; }
-  if (!opts && ser() === localStorage.getItem('shareSaved')) return setSync('ok'); // nothing new to send
+  if (!opts && ser() === activeLink.saved) return setSync('ok');
+  const ctx = treeContext(), job = ++syncJob;
   syncing = true; setSync('saving');
-  try { await pushShare(key, secretOf(key), opts); syncState = ''; scheduleSync(); }
-  catch (err) { if (err.status === 409 && err.message === 'changed') setSync('changed'); else { setSync('err'); syncTimer = setTimeout(runSync, 30000); } }
-  finally { syncing = false; }
+  try { await pushShare(key, secretOf(key), opts); if (sameTree(ctx)) { syncState = ''; scheduleSync(); } }
+  catch (err) {
+    if (!sameTree(ctx)) return;
+    if (err.status === 409 && err.message === 'changed') setSync('changed');
+    else { setSync('err'); syncTimer = setTimeout(runSync, 30000); }
+  } finally { if (job === syncJob) syncing = false; }
 }
-async function loadLatest() { // take the link's current tree from the server (edited on another device)
-  const key = localStorage.getItem('shareKey');
+async function loadLatest() {
+  const key = activeLink.key, ctx = treeContext();
   const r = await fetch('/api/share/' + key, { cache: 'no-store' });
+  if (!sameTree(ctx)) return;
   if (!r.ok) return setSync('err');
-  root = clean(await r.json()); update(); fit();
-  localStorage.setItem('shareSaved', ser()); localStorage.setItem('shareBase', r.headers.get('x-saved-at') || 0);
-  syncState = ''; scheduleSync();
+  const tree = clean(await r.json());
+  if (!sameTree(ctx)) return;
+  root = tree; activeLink.saved = ser(); activeLink.base = r.headers.get('x-saved-at') || 0;
+  syncState = ''; update(); fit();
 }
 function wireChanged() {
   const l = document.getElementById('sLoad'), m = document.getElementById('sMine');
@@ -831,33 +879,189 @@ function wireChanged() {
 addEventListener('online', () => { if (syncState === 'err') runSync(); });
 // on opening the editor: if the link was changed on another device meanwhile, take it (or ask, if this device has unsaved edits too)
 async function checkLatest() {
-  const key = localStorage.getItem('shareKey'), seen = localStorage.getItem('shareBase');
+  const key = activeLink.key, seen = activeLink.base, ctx = treeContext();
   try {
     const r = await fetch('/api/share/' + key, { cache: 'no-store' });
-    if (r.status === 404) { ['shareKey', 'shareSaved', 'shareBase'].forEach(k => localStorage.removeItem(k)); return setSync(''); } // link was deleted
+    if (!sameTree(ctx)) return;
+    if (r.status === 404) { activeLink = noLink(); save(); return setSync(''); }
+    if (!r.ok) throw new Error('Could not check link');
     const at = r.headers.get('x-saved-at');
-    if (seen && at && at !== seen) {
-      if (ser() !== localStorage.getItem('shareSaved')) return setSync('changed');
-      root = clean(await r.json()); update(); fit();
-      localStorage.setItem('shareSaved', ser()); localStorage.setItem('shareBase', at);
+    if (seen && at && +at > +seen) {
+      if (ser() !== activeLink.saved) return setSync('changed');
+      const tree = clean(await r.json());
+      if (!sameTree(ctx)) return;
+      root = tree; activeLink.saved = ser(); activeLink.base = at;
+      update(); fit();
     }
-  } catch { /* offline: just try to save later */ }
-  scheduleSync(1000);
+  } catch { /* Local edits stay available offline. */ }
+  if (sameTree(ctx)) scheduleSync(1000);
 }
-// starting a different tree (Reset / Test data) unlinks it, so it never overwrites the shared family tree
+function treeStorageError() {
+  const status = document.getElementById('treeStoreStatus');
+  status.textContent = 'Could not save on this browser. Keep this page open and try again.';
+  status.hidden = false;
+}
+function saveCurrentTree() {
+  if (viewKey) return true;
+  try {
+    const catalog = readTrees(), json = ser();
+    let item = catalog.trees.find(t => t.id === currentTreeId);
+    if (!item) { item = { id: currentTreeId, tree: json, updatedAt: Date.now(), link: noLink() }; catalog.trees.push(item); }
+    if (item.tree !== json) item.updatedAt = Date.now();
+    item.tree = json; item.link = { ...activeLink }; catalog.active = currentTreeId;
+    // Write the complete catalogue first, before changing compatibility mirrors.
+    localStorage.setItem('familyTrees', JSON.stringify(catalog));
+    localStorage.setItem('familyTree', json);
+    for (const [key, value] of [['shareKey', activeLink.key], ['shareSaved', activeLink.saved], ['shareBase', activeLink.base]]) {
+      if (value) localStorage.setItem(key, value); else localStorage.removeItem(key);
+    }
+    document.getElementById('treeStoreStatus').hidden = true;
+    return true;
+  } catch { treeStorageError(); return false; }
+}
+function switchTree(id, refresh = true) {
+  if (viewKey) return false;
+  if (id === currentTreeId) { closeMenu(); return true; }
+  if (!save()) return false;
+  const item = readTrees().trees.find(t => t.id === id);
+  if (!item) return false;
+  // Start pending link saves before changing the drawing and its active metadata.
+  if (activeLink.key && secretOf(activeLink.key) && ser() !== activeLink.saved && !syncing && syncState !== 'changed') runSync();
+  treeHistories.set(currentTreeId, { past: [...past], future: [...future] });
+  clearTimeout(syncTimer); syncTimer = null; ++treeEpoch; ++syncJob; syncing = false; syncState = '';
+  stopGrow(); resetTreeInput(); closeMenu();
+  currentTreeId = id; root = clean(JSON.parse(item.tree)); activeLink = { ...noLink(), ...item.link };
+  const historyForTree = treeHistories.get(id);
+  past = historyForTree?.past || []; future = historyForTree?.future || []; last = ser();
+  mePick = null; lastMeTap = null; hl = null; document.getElementById('relCard').hidden = true;
+  if (shaping) toggleShape();
+  history.replaceState(null, '', '/'); document.title = 'Family Tree';
+  save(); saveHist(); render(); syncUndo(); setSync(''); fit();
+  if (refresh && activeLink.key) checkLatest();
+  return true;
+}
+function addLocalTree(tree, link = noLink()) {
+  if (viewKey || !save()) return null;
+  const catalog = readTrees(), id = newTreeId();
+  catalog.trees.push({ id, tree: JSON.stringify(clean(tree)), link: { ...link }, updatedAt: Date.now() });
+  try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); }
+  catch { treeStorageError(); return null; }
+  return switchTree(id, false) ? id : null;
+}
+// Loading the sample adds a separate tree, preserving the current family.
 function startOver(tree) {
-  localStorage.removeItem('shareKey'); localStorage.removeItem('shareSaved'); localStorage.removeItem('shareBase');
-  clearTimeout(syncTimer); setSync('');
-  root = tree; update(); fit();
+  if (viewKey) return;
+  const json = JSON.stringify(clean(tree)), existing = readTrees().trees.find(t => !t.link?.key && t.tree === json);
+  if (existing) { switchTree(existing.id); fit(); }
+  else addLocalTree(tree);
+}
+function treeName(item) {
+  const tree = JSON.parse(item.tree);
+  return tree.title || tree.name || 'Untitled tree';
+}
+function openMyTrees(x = 16, y = 65, note = '') {
+  if (viewKey) return;
+  save();
+  const catalog = readTrees();
+  menu.innerHTML = '<div class="r"><b style="flex:1">🌳 My trees</b><button id="mClose" aria-label="Close My trees">✕</button></div>'
+    + '<small>Saved on this browser. Open a tree to continue editing.</small>'
+    + '<button id="treeNew" class="primary tree-new">+ New tree</button>'
+    + (note ? '<small role="status">' + esc(note) + '</small>' : '')
+    + '<div class="tree-list">' + [...catalog.trees].sort((a,b) => b.updatedAt - a.updatedAt).map(item => {
+      const tree = JSON.parse(item.tree), count = all(tree).filter(n => n.name.trim()).length, current = item.id === currentTreeId;
+      return '<div class="tree-row' + (current ? ' current' : '') + '" data-tree-id="' + esc(item.id) + '">'
+        + '<div class="tree-info"><b>' + esc(treeName(item)) + '</b><small>' + count + ' ' + (count === 1 ? 'person' : 'people') + (current ? ' · Open now' : '') + '</small>'
+        + (item.link?.key ? '<small>🔗 ' + esc(item.link.key) + '</small>' : '') + '</div>'
+        + '<button data-open>' + (current ? 'Return' : 'Open') + '</button><button data-more aria-label="More options for ' + esc(treeName(item)) + '" aria-expanded="false">⋯</button>'
+        + '<div class="tree-actions" hidden><button data-rename>Rename</button><button data-copy>Duplicate</button><button data-remove>Remove</button></div></div>';
+    }).join('') + '</div>';
+  menu.querySelector('#mClose').onclick = closeMenu;
+  menu.querySelector('#treeNew').onclick = () => openNewTree(x, y);
+  menu.querySelectorAll('[data-tree-id]').forEach(row => {
+    const id = row.dataset.treeId;
+    row.querySelector('[data-open]').onclick = () => switchTree(id);
+    row.querySelector('[data-more]').onclick = e => {
+      const actions = row.querySelector('.tree-actions'); actions.hidden = !actions.hidden;
+      e.currentTarget.setAttribute('aria-expanded', String(!actions.hidden));
+    };
+    row.querySelector('[data-rename]').onclick = () => openTreeName(id, x, y);
+    row.querySelector('[data-copy]').onclick = () => {
+      if (!save()) return;
+      const item = readTrees().trees.find(t => t.id === id), copy = clean(JSON.parse(item.tree));
+      copy.title = treeName(item) + ' (copy)';
+      if (addLocalTree(copy)) openMyTrees(x, y, 'Copy created with its own edits. You can share it with a new link.');
+    };
+    row.querySelector('[data-remove]').onclick = () => confirmRemoveTree(id, x, y);
+  });
+  menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
+  showMenu(x, y, 'trees');
+}
+function openNewTree(x = 16, y = 65) { openTreeName(null, x, y); }
+function openTreeName(id, x, y) {
+  if (viewKey) return;
+  const item = id && readTrees().trees.find(t => t.id === id);
+  if (id && !item) return;
+  menu.innerHTML = '<b>' + (id ? 'Rename tree' : '+ New family tree') + '</b><label class="f">Tree name<input id="treeName" maxlength="100" value="' + esc(item ? treeName(item) : '') + '" placeholder="e.g. પટેલ પરિવાર"></label>'
+    + '<small class="tree-error" id="treeFormError" role="status"></small><div class="r end"><button id="treeCancel">Back</button><button id="treeConfirm" class="primary">' + (id ? 'Save name' : 'Create tree') + '</button></div>';
+  menu.querySelector('#treeCancel').onclick = () => openMyTrees(x, y);
+  const submit = () => {
+    const name = menu.querySelector('#treeName').value.trim();
+    if (!name) { menu.querySelector('#treeFormError').textContent = 'Enter a name for this tree.'; return; }
+    if (id === currentTreeId) { root.title = name; update(); openMyTrees(x, y); }
+    else if (id) {
+      const catalog = readTrees(), target = catalog.trees.find(t => t.id === id);
+      if (!target) return;
+      const tree = clean(JSON.parse(target.tree)); tree.title = name;
+      target.tree = JSON.stringify(tree); target.updatedAt = Date.now();
+      try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); openMyTrees(x, y); }
+      catch { treeStorageError(); }
+    } else if (addLocalTree({ ...fresh(), title: name, subtitle: '' })) {
+      openMenu(root, x, y);
+    }
+  };
+  menu.querySelector('#treeConfirm').onclick = submit;
+  menu.onkeydown = e => {
+    if (e.key === 'Escape') return openMyTrees(x, y);
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submit(); }
+  };
+  showMenu(x, y, 'trees'); menu.querySelector('#treeName').focus();
+}
+function confirmRemoveTree(id, x, y) {
+  if (viewKey) return;
+  const item = readTrees().trees.find(t => t.id === id);
+  if (!item) return;
+  menu.innerHTML = '<b>Remove “' + esc(treeName(item)) + '”?</b><small>This removes the saved tree from this browser. Its shared link will keep working.' + (readTrees().trees.length === 1 ? ' An empty tree will open next.' : '') + '</small>'
+    + '<div class="r end"><button id="treeCancel">Cancel</button><button id="treeRemove">Remove tree</button></div>';
+  menu.querySelector('#treeCancel').onclick = () => openMyTrees(x, y);
+  menu.querySelector('#treeRemove').onclick = () => {
+    if (!save()) return;
+    let catalog = readTrees();
+    if (id === currentTreeId) {
+      let other = catalog.trees.find(t => t.id !== id);
+      if (!other) {
+        const nextId = newTreeId();
+        other = { id: nextId, tree: JSON.stringify({ ...fresh(), title: 'New family', subtitle: '' }), link: noLink(), updatedAt: Date.now() };
+        catalog.trees.push(other);
+        try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); } catch { treeStorageError(); return; }
+      }
+      if (!switchTree(other.id)) return;
+    }
+    catalog = readTrees(); catalog.trees = catalog.trees.filter(t => t.id !== id);
+    try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); treeHistories.delete(id); openMyTrees(x, y); }
+    catch { treeStorageError(); }
+  };
+  menu.onkeydown = e => { if (e.key === 'Escape') openMyTrees(x, y); };
+  showMenu(x, y, 'trees');
 }
 const when = t => {
   const d = new Date(t), today = d.toDateString() === new Date().toDateString();
   return `${today ? 'Today' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' })}, ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
 };
 function openShare(x, y, note) {
+  const shareCtx = treeContext();
   const $ = id => document.getElementById(id), err = e => e.message === 'Failed to fetch' ? 'No internet connection' : e.message;
   const linkView = note => {
-    const key = localStorage.getItem('shareKey'), url = `${location.origin}/s/${key}`;
+    const key = activeLink.key, url = `${location.origin}/s/${key}`;
     const editUrl = `${location.origin}/e/${key}#${encodeURIComponent(secretOf(key) || '')}`;
     menu.innerHTML = `
       <b>🔗 Share with family</b>
@@ -874,7 +1078,7 @@ function openShare(x, y, note) {
         <button id="sDel">🗑 Delete this link</button>
       </div></details>
       <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button></div>`;
-    setSync(syncState || (ser() === localStorage.getItem('shareSaved') ? 'ok' : 'pending'));
+    setSync(syncState || (ser() === activeLink.saved ? 'ok' : 'pending'));
     $('mClose').onclick = closeMenu;
     $('sUrl').onfocus = e => e.target.select();
     $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Link copied', () => $('sUrl').select());
@@ -887,13 +1091,14 @@ function openShare(x, y, note) {
         const r = await fetch(`/api/share/${key}/versions`, { headers: { 'x-edit-secret': secretOf(key) } });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not load versions');
         const vers = await r.json();
+        if (!sameTree(shareCtx)) return;
         box.innerHTML = vers.length ? vers.map((v, k) => `<button data-k="${k}">${when(v.at)} <small>· ${v.people} people</small></button>`).join('')
           : '<small>No earlier versions yet. One is kept each time you come back to edit after a break.</small>';
         box.querySelectorAll('button').forEach(b => b.onclick = async () => {
           if (!b.dataset.armed) { b.dataset.armed = 1; b.innerHTML = '↩ Tap again to restore this version <small>(today’s tree is kept as a version too)</small>'; return; }
           root = clean(JSON.parse(vers[+b.dataset.k].tree)); update(); fit(); clearTimeout(syncTimer);
-          try { await pushShare(key, secretOf(key), { snapshot: true, force: true }); syncState = ''; scheduleSync(); linkView('↩ Restored. Family sees this version now.'); }
-          catch (e) { $('sMsg').textContent = err(e); }
+          try { await pushShare(key, secretOf(key), { snapshot: true, force: true }); if (!sameTree(shareCtx)) return; syncState = ''; scheduleSync(); linkView('↩ Restored. Family sees this version now.'); }
+          catch (e) { if (sameTree(shareCtx) && $('sMsg')) $('sMsg').textContent = err(e); }
         });
       } catch (e) { box.innerHTML = `<small>${esc(err(e))}</small>`; }
     };
@@ -905,9 +1110,12 @@ function openShare(x, y, note) {
         const r = await fetch('/api/share/' + key, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: secretOf(key) }) });
         if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || 'Could not delete the link'); // 404 = already gone
         const sec = secretsOf(); delete sec[key]; localStorage.setItem('shareSecrets', JSON.stringify(sec));
-        ['shareKey', 'shareSaved', 'shareBase'].forEach(k => localStorage.removeItem(k)); clearTimeout(syncTimer); setSync('');
+        const catalog = readTrees(), item = catalog.trees.find(t => t.id === shareCtx.id);
+        if (item) { item.link = noLink(); localStorage.setItem('familyTrees', JSON.stringify(catalog)); }
+        if (!sameTree(shareCtx)) return;
+        activeLink = noLink(); save(); clearTimeout(syncTimer); setSync('');
         nameView(); $('sMsg').textContent = '🗑 Link deleted. You can make a new one here.';
-      } catch (e) { $('sMsg').textContent = err(e); btn.disabled = false; }
+      } catch (e) { if (!sameTree(shareCtx) || !$('sMsg')) return; $('sMsg').textContent = err(e); btn.disabled = false; }
     };
     menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
   };
@@ -921,17 +1129,18 @@ function openShare(x, y, note) {
       const k = $('sKey').value.trim().toLowerCase();
       $('mSave').disabled = true; $('sMsg').textContent = 'Creating…';
       try {
-        localStorage.removeItem('shareBase'); // a fresh link: nothing to compare with
-        await pushShare(k, secretsOf()[k] || crypto.randomUUID());
+        await pushShare(k, secretsOf()[k] || (globalThis.crypto.randomUUID?.()
+          || Array.from(crypto.getRandomValues(new Uint8Array(24)), v => v.toString(16).padStart(2, '0')).join('')));
+        if (!sameTree(shareCtx)) return;
         syncState = ''; scheduleSync(); linkView('✅ Link created.');
-      } catch (e) { $('sMsg').textContent = err(e); $('mSave').disabled = false; }
+      } catch (e) { if (!sameTree(shareCtx)) return; $('sMsg').textContent = err(e); $('mSave').disabled = false; }
     };
     $('mClose').onclick = closeMenu;
     $('mSave').onclick = create;
     menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
     $('sKey').focus();
   };
-  localStorage.getItem('shareKey') ? linkView(note) : nameView();
+  activeLink.key ? linkView(note) : nameView();
   showMenu(x, y);
 }
 let lastTouchActivation = null;
@@ -1441,7 +1650,7 @@ function sendTree() {
 }
 
 // ---- Print / poster: choose the paper, optionally add a QR code to the share link, leaves repainted sharper ----
-const shareURL = () => { const k = viewKey || localStorage.getItem('shareKey'); return k ? `${location.origin}/s/${k}` : null; };
+const shareURL = () => { const k = viewKey || activeLink.key; return k ? `${location.origin}/s/${k}` : null; };
 let qrLoading = null;
 const loadQR = () => {
   if (window.qrcode) return Promise.resolve();
@@ -1624,23 +1833,33 @@ addEventListener('pageshow', e => {
 let fitW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
 const HINT = document.getElementById('hint').innerHTML;
+if (!viewKey) save();
+const editOpenCtx = treeContext();
 syncUndo(); // Draw once after shared data and fonts are ready.
 const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
   .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; return true; })
   .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
 const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
-  .then(r => { if (!r.ok || r.headers.get('x-owner') !== '1') throw 0; localStorage.setItem('shareBase', r.headers.get('x-saved-at') || 0); return r.json(); })
-  .then(t => {
-    root = clean(t); update(); // Undo brings back what was on this device before
-    localStorage.setItem('shareSecrets', JSON.stringify({ ...JSON.parse(localStorage.getItem('shareSecrets') || '{}'), [editKey]: editSecret }));
-    localStorage.setItem('shareKey', editKey); localStorage.setItem('shareSaved', ser());
+  .then(async r => {
+    if (!r.ok || r.headers.get('x-owner') !== '1') throw 0;
+    return { tree: clean(await r.json()), base: r.headers.get('x-saved-at') || 0 };
+  })
+  .then(({ tree, base }) => {
+    if (!sameTree(editOpenCtx)) return false;
+    const existing = readTrees().trees.find(t => t.link?.key === editKey);
+    const link = { key: editKey, saved: JSON.stringify(tree), base };
+    if (existing) {
+      if (!switchTree(existing.id, false)) return false;
+      root = tree; activeLink = link; update();
+    } else if (!addLocalTree(tree, link)) return false;
+    localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), [editKey]: editSecret }));
     history.replaceState(null, '', '/e/' + editKey); // shows which tree you're editing; the secret stays out of the address bar
     return true;
   }, () => { history.replaceState(null, '', '/'); return false; })
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
-  if (!viewKey && !editKey && localStorage.getItem('shareKey')) checkLatest();
+  if (!viewKey && !editKey && activeLink.key) checkLatest();
   if (!editKey) return;
   if (ok) return openShare(innerWidth / 2 - 135, 70, `✅ Opened your tree “${esc(editKey)}”. Changes you make here reach family automatically.`);
   menu.innerHTML = `<b>⚠️ This edit link doesn't work</b><small>It may have been deleted, or only part of it was copied. The tree on this device is unchanged.</small><div class="r end"><button id="mClose" class="primary">OK</button></div>`;
