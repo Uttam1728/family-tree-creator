@@ -37,7 +37,7 @@
   /* hover: branch names go warm cream, leaf names a deeper green (orange clashed with the leaves) */
   svg [data-i]:hover textPath { fill: #ffe9a8; }
   svg g[data-i][transform*="scale"]:hover .lbl { fill: #2f6f12; }
-  #menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 270px; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
+  #menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 300px; box-sizing: border-box; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
   #menu input:not([type=checkbox]) { font: inherit; padding: 5px 7px; border: 1px solid #b89a7a; border-radius: 6px; }
   #menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
   #menu .r { display: flex; gap: 6px; align-items: center; }
@@ -551,6 +551,12 @@ function showMenu(x, y, mode = '') {
   menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
 }
+// when the box grows (More options opened, sons added…) slide it up so its bottom stays on screen
+new ResizeObserver(() => {
+  if (menu.style.display === 'none') return;
+  const top = parseFloat(menu.style.top) || 8;
+  if (top + menu.offsetHeight > innerHeight - 8) menu.style.top = Math.max(8, innerHeight - menu.offsetHeight - 8) + 'px';
+}).observe(menu);
 function openMenu(n, x, y) {
   if (viewKey) return;
   const oldParent = n.par || null, isLeaf = n.leaf, canLeaf = !n.children.length && n !== root;
@@ -564,7 +570,7 @@ function openMenu(n, x, y) {
     <div id="mSons" class="f">Sons${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
       <div id="mKids"></div>
       <button id="mAdd" type="button" style="align-self:flex-start">+ Add a son</button></div>
-    ${sibs.length > 1 ? `<label class="r"><span style="white-space:nowrap">Birth order</span> <select id="mOrder" style="flex:0 1 auto">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' (eldest)' : ''}</option>`).join('')}</select><small>of ${sibs.length} brothers · eldest is leftmost</small></label>` : ''}
+    ${sibs.length > 1 ? `<div class="f">Birth order<span class="r" style="font-weight:400"><select id="mOrder" style="flex:none">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' · eldest' : ''}</option>`).join('')}</select><small>of ${sibs.length} brothers (eldest is on the left)</small></span></div>` : ''}
     ${targets.length || canLeaf || n !== root || shaped ? `<details><summary>More options</summary><div class="more" style="align-items:stretch">
       ${targets.length ? `<label class="f">Move him under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
       ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${isLeaf ? 'checked' : ''}> 🍃 Show as a leaf (youngest generation, no sons)</label>` : ''}
