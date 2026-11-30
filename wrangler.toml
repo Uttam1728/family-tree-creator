@@ -1,0 +1,7 @@
+name = "family-tree-creator"
+pages_build_output_dir = "dist"
+compatibility_date = "2026-11-27"
+
+[[kv_namespaces]]
+binding = "SHARES"
+id = "4bfff2564ebb4f7ea9d0f45e2be1af39"

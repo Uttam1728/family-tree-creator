@@ -4,3 +4,6 @@
 !.dev.vars.example
 .env*
 !.env.example
+
+# deploy folder (index.html is copied in)
+dist

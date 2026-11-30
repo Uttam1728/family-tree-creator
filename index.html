@@ -47,11 +47,17 @@
   #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
   #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
   #menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
-  /* phone: one scrollable row of buttons, editor pinned at the top (clear of the keyboard) */
+  body.view .edit, body:not(.view) .viewonly { display: none !important; }
+  body.view svg [data-i], body.view #title, body.view header h1 { cursor: inherit !important; }
+  #hint .touch { display: none; }
+  @media (pointer: coarse) { #hint .mouse { display: none; } #hint .touch { display: inline; } }
+  /* phone: title + how-to line, buttons wrap onto rows (no sideways scrolling); editor pinned at the top (clear of the keyboard) */
   @media (max-width: 700px) {
-    header { padding: 6px 8px; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    header { padding: 6px 8px; gap: 6px; flex-wrap: wrap; }
     header h1 { font-size: 16px; white-space: nowrap; }
-    header small { display: none; }
+    header small { flex: 1 1 100%; order: -1; font-size: 12px; line-height: 1.3; }
+    header h1 { order: -2; }
+    header .sep { display: none; }
     header button { flex: none; padding: 6px 9px; }
     #menu { left: 8px !important; right: 8px; top: 8px !important; width: auto; max-height: 55vh; }
     #menu input:not([type=checkbox]) { font-size: 16px; } /* iOS zooms into inputs under 16px */
@@ -73,14 +79,17 @@
 <body>
 <header>
   <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
-  <small id="hint">Click any name to edit / add children · wheel to zoom · drag to move</small>
-  <button id="shapeBtn" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
-  <button id="resetShapes" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
-  <button id="undoBtn" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
-  <button id="redoBtn" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
-  <span class="sep"></span>
-  <button onclick="root=fresh();update();fit()" title="Start a new, empty tree (Undo brings it back)">Reset</button>
-  <button onclick="root=sample();update();fit()" title="Load the Radadiya family tree">Test data</button>
+  <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
+  <small class="viewonly">👁 Read-only copy</small>
+  <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
+  <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
+  <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
+  <button id="redoBtn" class="edit" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
+  <span class="sep edit"></span>
+  <button class="edit" onclick="root=fresh();update();fit()" title="Start a new, empty tree (Undo brings it back)">Reset</button>
+  <button class="edit" onclick="root=sample();update();fit()" title="Load the Radadiya family tree">Test data</button>
+  <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button>
+  <button class="viewonly" onclick="location.href='/'" title="Leave this shared copy and open the tree saved on this device">✏️ Open my tree</button>
   <span class="sep"></span>
   <span class="seg"><button onclick="zoomBy(1/1.25)" title="Zoom out">−</button><button onclick="fit()" title="Fit the whole tree on screen">Fit</button><button onclick="zoomBy(1.25)" title="Zoom in">+</button></span>
   <button class="primary" onclick="print()" title="Print or save as PDF (A4 landscape)">🖨 Print / PDF</button>
@@ -96,16 +105,26 @@ const fresh = () => ({ name: '', leaf: false, children: [] });
 // Test data: the family tree as entered and shaped in the app (incl. hand-bent branches).
 const SAMPLE = {"name":"ગોવિંદબાપા","leaf":false,"children":[{"name":"વસતાબાપા","leaf":false,"children":[{"name":"હિરજીબાપા","leaf":false,"children":[{"name":"નરશીબાપા","leaf":false,"children":[{"name":"પ્રેમજીબાપા","leaf":false,"children":[{"name":"ગોબરબાપા","leaf":false,"children":[{"name":"કરશનબાપા","leaf":false,"children":[{"name":"પરશોતમભાઈ","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]},{"name":"હસમુખભાઈ","leaf":false,"children":[{"name":"તીર્થ","leaf":true,"children":[]}]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"વિપુલ","leaf":false,"children":[{"name":"વિશ્વ","leaf":true,"children":[]}]},{"name":"વિજય","leaf":true,"children":[]}]},{"name":"ચંદુભાઈ","leaf":false,"children":[{"name":"વિરલ","leaf":true,"children":[]},{"name":"જેમિસ","leaf":true,"children":[]}]},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]}]}]},{"name":"માધાબાપા","leaf":false,"children":[{"name":"ખોડાબાપા","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"કાળુભાઈ","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":true,"children":[]},{"name":"ચતુરભાઈ","leaf":false,"children":[{"name":"હરેશ","leaf":false,"children":[{"name":"ક્રિશ","leaf":true,"children":[]}]},{"name":"મહેશ","leaf":false,"children":[{"name":"પ્રિત","leaf":true,"children":[]},{"name":"એલીશ","leaf":true,"children":[]}]}]},{"name":"જયસુખભાઈ","leaf":false,"children":[{"name":"નરેશ","leaf":true,"children":[]},{"name":"દિલીપ","leaf":true,"children":[]}]}]},{"name":"બાબુબાપા","leaf":false,"children":[{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"સંજયભાઈ","leaf":true,"children":[]},{"name":"જગદીશભાઈ","leaf":false,"children":[{"name":"હર્ષિલ","leaf":true,"children":[]},{"name":"દિશાંત","leaf":true,"children":[]}]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"દિલીપ","leaf":true,"children":[]},{"name":"મિલન","leaf":true,"children":[]}]}]},{"name":"છગનબાપા","leaf":false,"children":[{"name":"ઉકાભાઈ","leaf":false,"children":[{"name":"દર્શક","leaf":true,"children":[]}]}]},{"name":"નનુબાપા","leaf":false,"children":[{"name":"રમણીકભાઈ","leaf":false,"children":[{"name":"નિલેશ","leaf":true,"children":[]},{"name":"કેતન","leaf":true,"children":[]}]},{"name":"કનુભાઈ","leaf":false,"children":[{"name":"પ્રશાંત","leaf":true,"children":[]},{"name":"અવધીશ","leaf":true,"children":[]}]}]}]}]},{"name":"બેચરબાપા","leaf":false,"children":[{"name":"વલ્લભબાપા","leaf":false,"children":[{"name":"લાલજીભાઈ","leaf":false,"children":[{"name":"ભરતભાઈ","leaf":true,"children":[],"ox":-3.5521684057432688,"oy":-24.36630017217378},{"name":"અશોકભાઈ","leaf":false,"children":[{"name":"દિપ","leaf":true,"children":[]},{"name":"અખિલ","leaf":true,"children":[]}]}],"lt":0.701},{"name":"બાલુભાઈ","leaf":false,"children":[{"name":"ધર્મેશભાઈ","leaf":false,"children":[{"name":"દર્શિત","leaf":true,"children":[]}]}],"lt":0.693},{"name":"મધુભાઈ","leaf":false,"children":[{"name":"રાજેશભાઈ","leaf":false,"children":[{"name":"ઉપાંગ","leaf":true,"children":[]}],"lt":0.651},{"name":"મનિષભાઈ","leaf":true,"children":[],"ox":14.789047197507085,"oy":-40.973285128984166,"lt":0.662}],"lt":0.737},{"name":"ઘનશ્યામભાઈ","leaf":false,"children":[{"name":"જયદીપ","leaf":true,"children":[]},{"name":"નિરવ","leaf":true,"children":[]}],"lt":0.7}]},{"name":"કાળાબાપા","leaf":false,"children":[{"name":"આંબાભાઈ","leaf":false,"children":[{"name":"ભનુભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"હયાન","leaf":true,"children":[]}]}],"ox":-5.75,"oy":-3.25,"bx":-8.5,"lt":0.779},{"name":"રજનીભાઈ","leaf":false,"children":[{"name":"શ્વેત","leaf":true,"children":[]}],"ox":9.25,"oy":-8.75,"bx":7,"by":3.5,"lt":0.762}]}]}]},{"name":"ભગવાનબાપા","leaf":false,"children":[{"name":"રામજીબાપા","leaf":false,"children":[{"name":"વાલજીબાપા","leaf":false,"children":[{"name":"કનુભાઈ","leaf":false,"children":[{"name":"ભાવેશ","leaf":false,"children":[{"name":"આર્યન","leaf":true,"children":[]}]},{"name":"જયસુખ","leaf":true,"children":[]}]},{"name":"ધીરૂભાઈ","leaf":false,"children":[{"name":"શરદ","leaf":true,"children":[]}]},{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"ભચલાલ","leaf":true,"children":[]},{"name":"નિલેશ","leaf":true,"children":[]}]},{"name":"પ્રવિણભાઈ","leaf":false,"children":[{"name":"ચિરાગ","leaf":false,"children":[{"name":"દેવ","leaf":true,"children":[]}]},{"name":"પિયુષ","leaf":true,"children":[]}]}]}]}]},{"name":"ગલાબાપા","leaf":false,"children":[{"name":"દુદાબાપા","leaf":true,"children":[]},{"name":"લવાબાપા","leaf":false,"children":[{"name":"કડવાબાપા","leaf":false,"children":[{"name":"મનસુખભાઈ","leaf":false,"children":[{"name":"કલ્પેશભાઈ","leaf":false,"children":[{"name":"મીર","leaf":true,"children":[]}]}]},{"name":"મગનભાઈ","leaf":false,"children":[{"name":"મથુરભાઈ","leaf":false,"children":[{"name":"વિવાન","leaf":true,"children":[]}]},{"name":"ચિરાગભાઈ","leaf":false,"children":[{"name":"હિવાન","leaf":true,"children":[]}]}]},{"name":"ભરતભાઈ","leaf":false,"children":[{"name":"અંકુરભાઈ","leaf":true,"children":[]}]}],"bx":6.2270625166656295,"by":-3.151112003272194},{"name":"રાજાભાઈ","leaf":false,"children":[{"name":"મુકેશભાઈ","leaf":false,"children":[{"name":"અનુપ","leaf":true,"children":[]}]},{"name":"અશ્વિનભાઈ","leaf":true,"children":[]}],"bx":7.4809280460394785,"by":2.557040377318579}]},{"name":"જીવાબાપા","leaf":false,"children":[{"name":"મઘાબાપા","leaf":false,"children":[{"name":"હિંમતભાઈ","leaf":false,"children":[{"name":"નિકુંજ","leaf":true,"children":[]},{"name":"સાહિલ","leaf":true,"children":[]}],"ox":3.311839098848694,"oy":-10.266701206430952,"lt":0.707},{"name":"કિશોરભાઈ","leaf":false,"children":[{"name":"મયંક","leaf":true,"children":[]}],"ox":16.559195494243472,"oy":17.552747223898077,"lt":0.725}]}]}]}]}]}]}]};
 const sample = () => structuredClone(SAMPLE);
-let root = JSON.parse(localStorage.getItem('familyTree') || 'null') || fresh();
+// Shared link /s/<key>: read-only view of someone's tree, loaded from the server; never touches this browser's own tree.
+const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
+if (viewKey) document.body.classList.add('view');
+// Shared trees come from other people: keep only plain names/flags/numbers (shape numbers go straight into the SVG).
+const clean = t => {
+  const n = { name: String(t?.name ?? ''), leaf: !!t?.leaf, children: (Array.isArray(t?.children) ? t.children : []).map(clean) };
+  for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) if (Number.isFinite(t?.[k])) n[k] = t[k];
+  for (const k of ['title', 'subtitle']) if (typeof t?.[k] === 'string') n[k] = t[k];
+  return n;
+};
+let root = viewKey ? { ...fresh(), name: '…' } : JSON.parse(localStorage.getItem('familyTree') || 'null') || sample(); // first visit: show the family, not an empty stump
 const ser = () => JSON.stringify(root, ['name', 'leaf', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
-const save = () => localStorage.setItem('familyTree', ser());
+const save = () => viewKey || localStorage.setItem('familyTree', ser());
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
 const hist = JSON.parse(localStorage.getItem('familyTreeHistory') || '{}');
 let past = hist.past || [], future = hist.future || [], last = ser();
-const saveHist = () => { try { localStorage.setItem('familyTreeHistory', JSON.stringify({ past, future })); } catch { past.splice(0, past.length >> 1); } };
+const saveHist = () => { if (viewKey) return; try { localStorage.setItem('familyTreeHistory', JSON.stringify({ past, future })); } catch { past.splice(0, past.length >> 1); } };
 function restore(json) { last = json; root = JSON.parse(json); save(); saveHist(); render(); syncUndo(); }
-function undo() { if (past.length) { future.push(last); restore(past.pop()); } }
-function redo() { if (future.length) { past.push(last); restore(future.pop()); } }
+function undo() { if (past.length && !viewKey) { future.push(last); restore(past.pop()); } }
+function redo() { if (future.length && !viewKey) { past.push(last); restore(future.pop()); } }
 function syncUndo() {
   document.getElementById('undoBtn').disabled = !past.length;
   document.getElementById('redoBtn').disabled = !future.length;
@@ -462,7 +481,13 @@ function update() {
 
 // ---- inline editor panel (no browser pop-ups; Undo covers mistakes) ----
 function closeMenu() { menu.style.display = 'none'; }
+function showMenu(x, y) {
+  menu.style.display = 'flex';
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
+  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+}
 function openMenu(n, x, y) {
+  if (viewKey) return;
   const canLeaf = !n.children.length && n !== root;
   // "Move under": re-attach this whole branch to another person (e.g. a forgotten generation added later).
   const parentOf = new Map(); nodes.forEach(p => p.children.forEach(c => parentOf.set(c, p)));
@@ -511,12 +536,11 @@ function openMenu(n, x, y) {
     const next = e.target.parentElement === kids && e.target.nextElementSibling;
     next ? next.focus() : save();
   };
-  menu.style.display = 'flex';
-  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
-  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  showMenu(x, y);
   $('mName').focus(); $('mName').select();
 }
 function openTitle(x, y) {
+  if (viewKey) return;
   menu.innerHTML = `
     <label class="f">Title<input id="tTitle" value="${esc(root.title ?? 'રાદડિયા પરિવાર')}"></label>
     <label class="f">Subtitle<input id="tSub" value="${esc(root.subtitle ?? 'Radadiya Parivar')}" placeholder="(optional)"></label>
@@ -525,10 +549,46 @@ function openTitle(x, y) {
   document.getElementById('mClose').onclick = closeMenu;
   document.getElementById('mSave').onclick = save;
   menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter') { e.preventDefault(); save(); } };
-  menu.style.display = 'flex';
-  menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
-  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  showMenu(x, y);
   document.getElementById('tTitle').focus();
+}
+// Share: upload a read-only copy under a short name. This browser keeps a secret so only it can update that name later.
+function openShare(x, y) {
+  let secret = localStorage.getItem('shareSecret');
+  if (!secret) localStorage.setItem('shareSecret', secret = crypto.randomUUID());
+  menu.innerHTML = `
+    <b>🔗 Share a read-only copy</b>
+    <label class="f">Link name<input id="sKey" value="${esc(localStorage.getItem('shareKey') || '')}" placeholder="e.g. radadiya (blank = random)" autocapitalize="off"></label>
+    <small id="sMsg">Viewers can look, zoom and print, but not edit. Share again with the same name to update the link.</small>
+    <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="mSave" class="primary">Create link</button></div>`;
+  const $ = id => document.getElementById(id), msg = $('sMsg');
+  const create = async () => {
+    $('mSave').disabled = true; msg.textContent = 'Creating…';
+    try {
+      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: $('sKey').value.trim().toLowerCase(), tree: ser(), secret }) });
+      const res = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(res.error || 'Could not create the link');
+      localStorage.setItem('shareKey', res.key);
+      const url = `${location.origin}/s/${res.key}`;
+      menu.innerHTML = `
+        <b>✅ Link ready</b>
+        <input id="sUrl" readonly value="${esc(url)}">
+        <small id="sMsg">Anyone with this link sees the tree as it is now.</small>
+        <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="sCopy">Copy</button>${navigator.share ? '<button id="sSend" class="primary">Send…</button>' : ''}</div>`;
+      $('mClose').onclick = closeMenu;
+      $('sUrl').onfocus = e => e.target.select();
+      $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = 'Copied!', () => $('sUrl').select());
+      if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
+    } catch (err) {
+      msg.textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
+      $('mSave').disabled = false;
+    }
+  };
+  $('mClose').onclick = closeMenu;
+  $('mSave').onclick = create;
+  menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
+  showMenu(x, y);
+  $('sKey').focus();
 }
 svg.addEventListener('click', e => {
   if (e.target.closest('#title') && !dragMoved) { e.stopPropagation(); return openTitle(e.clientX, e.clientY); }
@@ -692,9 +752,9 @@ function toggleShape() {
   document.getElementById('shapeBtn').classList.toggle('on', shaping);
   svg.classList.toggle('shaping', shaping);
   document.getElementById('resetShapes').hidden = !shaping;
-  document.getElementById('hint').textContent = shaping
+  document.getElementById('hint').innerHTML = shaping
     ? 'Shape mode: drag yellow dots to move a branch · white dots to bend it · drag a name to slide it along its branch'
-    : 'Click any name to edit / add children · wheel to zoom · drag to move';
+    : HINT;
   drawHandles();
 }
 function resetShapes() {
@@ -707,8 +767,14 @@ function resetShapes() {
 
 let fitW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
+const HINT = document.getElementById('hint').innerHTML;
 render(); fit(); syncUndo();
 document.fonts.ready.then(() => render());
+if (viewKey) fetch('/api/share/' + viewKey)
+  .then(r => r.ok ? r.json() : Promise.reject())
+  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; })
+  .catch(() => { root = { ...fresh(), name: 'Link not found' }; })
+  .then(() => { render(); fit(); });
 </script>
 </body>
 </html>
