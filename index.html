@@ -50,9 +50,27 @@
   #growCap { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; pointer-events: none; white-space: nowrap;
     background: #fffaf2ee; border: 1px solid #d6b896; border-radius: 999px; padding: 8px 18px; font-weight: 700; color: #4a2c12; box-shadow: 0 2px 8px #0002; opacity: 0; transition: opacity .3s; }
   #growCap.on { opacity: 1; }
+  #relCard { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92vw, 470px); box-sizing: border-box; z-index: 7;
+    background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 12px; box-shadow: 0 6px 18px #0003; padding: 10px 40px 10px 14px; font-size: 14px; color: #3b2410; line-height: 1.5; }
+  #relCard[hidden] { display: none; }
+  #relCard .term { color: #8a3b12; font-size: 1.1em; }
+  #relCard button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
+  @media print { #relCard { display: none !important; } }
+  @keyframes grow-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  #growMask .pop { transform-box: fill-box; transform-origin: center; animation: grow-pop .35s cubic-bezier(.34,1.56,.64,1) both; }
+  @keyframes grow-pop { from { transform: scale(0); } to { transform: scale(1); } }
+  #growMask .fadein { animation: grow-fade .6s ease-in both; }
+  @keyframes grow-fade { from { opacity: 0; } to { opacity: 1; } }
   #hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
   @keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
   #menu .rel { line-height: 1.5; }
+  #menu .pick { display: flex; gap: 4px; font-weight: 400; }
+  #menu .pick input { flex: 1; min-width: 0; }
+  #menu .pick button[hidden] { display: none; }
+  #menu .sugg { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
+  #menu .sugg button { text-align: left; border: 0; border-radius: 6px; background: #f6ecdc; padding: 6px 8px; }
+  #menu .sugg button:hover { background: #f0dcbc; }
+  #menu .sugg small { color: #7a5a3a; }
   #menu .rel .term { color: #8a3b12; font-size: 1.1em; }
   @media print { #growCap, #hl { display: none !important; } }
   #loader { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -64,9 +82,16 @@
   @media (prefers-reduced-motion: reduce) { #loader .sprout { animation: none; } }
   @media print { #loader { display: none !important; } }
   body.view .edit, body:not(.view) .viewonly { display: none !important; }
-  body.view svg [data-i], body.view #title, body.view header h1 { cursor: inherit !important; }
+  body.view #title, body.view header h1 { cursor: inherit !important; }
   #hint .touch { display: none; }
   @media (pointer: coarse) { #hint .mouse { display: none; } #hint .touch { display: inline; } }
+  /* medium screens: the how-to line drops under the buttons instead of squeezing into a narrow column */
+  @media (max-width: 1400px) {
+    header { flex-wrap: wrap; row-gap: 4px; }
+    header small { order: 99; flex: 1 1 100%; font-size: 12px; }
+    header h1 { margin-right: auto; }
+    header button { padding: 7px 10px; }
+  }
   /* phone: title + how-to line, buttons wrap onto rows (no sideways scrolling); editor pinned at the top (clear of the keyboard) */
   @media (max-width: 700px) {
     header { padding: 6px 8px; gap: 6px; flex-wrap: wrap; }
@@ -96,7 +121,7 @@
 <header>
   <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
   <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
-  <small class="viewonly">👁 Read-only copy</small>
+  <small class="viewonly">👁 Read-only copy · tap two people to see how they're related</small>
   <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
   <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
   <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
@@ -115,6 +140,7 @@
 <div id="loader"><div class="sprout">🌳</div><div>Loading family tree…</div><small>પરિવાર વૃક્ષ લોડ થાય છે…</small></div>
 <div id="menu"></div>
 <div id="growCap"></div>
+<div id="relCard" hidden><div></div><button type="button" title="Clear" onclick="clearRel()">✕</button></div>
 <div id="dragcover"></div>
 
 <script>
@@ -182,6 +208,7 @@ const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f1
 
 // Background foliage (~7000 leaves) is painted once into a canvas behind the SVG: panning/zooming a bitmap is
 // cheap, while thousands of live SVG shapes made Chrome re-raster every frame. Repainted on each edit.
+let folURL = null; // latest foliage picture (SVG blob), reused by the grow animation
 let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
 // Loading screen stays up until the final tree (fonts + shared data) has its leaves painted, so the
 // stump -> branches -> leaves build-up is never seen.
@@ -196,8 +223,9 @@ function paintFoliage(content, ox, oy) {
   const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}"><defs>${FOL_DEFS}</defs><g transform="translate(${ox} ${oy})">${content}</g></svg>`;
   const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
   img.onload = () => {
-    URL.revokeObjectURL(url);
-    if (token !== folToken) return; // a newer render already started
+    if (token !== folToken) return URL.revokeObjectURL(url); // a newer render already started
+    if (folURL) URL.revokeObjectURL(folURL);
+    folURL = url;
     c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(img, 0, 0, cw, ch);
     painted();
@@ -299,7 +327,7 @@ function render() {
   const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
-  geo = { ox, oy, T: trunkLen, trunk, fork };
+  geo = { ox, oy, T: trunkLen, trunk, fork, titleY: titleH ? minY + titleH : null };
 
   const T = trunkLen, cxm = (cx0 + cx1) / 2, cym = (cy0 + cy1) / 2;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // seeded: foliage stays put
@@ -398,7 +426,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const k1 = p === fork ? [0, -c.r * 0.45] : polar(m, p.a), k2 = polar(m, c.a), bx = c.bx || 0, by = c.by || 0; // bx/by = user bend
     const P = [[p.x, p.y], [k1[0] + p.sx + bx, k1[1] + p.sy + by], [k2[0] + c.sx + bx, k2[1] + c.sy + by], [c.x, c.y]];
     c.P = P; c.mx = undefined; // bend handle position is picked in drawHandles, clear of the name
-    const w1 = wOf(c), w0 = wOf(p); // starts at the parent's width, eases down to its own
+    const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
     wood += `<path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/>`;
     if (hasCanopy && !live) { // leaf bunches on short twigs along both sides of the branch, angled forward
       const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
@@ -512,8 +540,9 @@ function update() {
 }
 
 // ---- inline editor panel (no browser pop-ups; Undo covers mistakes) ----
-function closeMenu() { menu.style.display = 'none'; }
-function showMenu(x, y) {
+function closeMenu() { menu.style.display = 'none'; menu.dataset.mode = ''; }
+function showMenu(x, y, mode = '') {
+  menu.dataset.mode = mode;
   menu.style.display = 'flex';
   menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
   menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
@@ -531,7 +560,7 @@ function openMenu(n, x, y) {
     <div id="mAddRow" class="r" ${n.leaf ? 'hidden' : ''}>Add <input id="mCount" type="number" min="1" max="50" value="1"> children <button id="mAdd">Add</button></div>
     <div id="mKids"></div>
     ${sibs.length > 1 ? `<label class="r">Birth order <select id="mOrder" style="flex:0 1 auto">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' (eldest)' : ''}</option>`).join('')}</select> of ${sibs.length} brothers</label>` : ''}
-    ${targets.length ? `<label class="r">Move under <select id="mMove"><option value="">— keep under ${esc(oldParent.name || '?')} —</option>${targets.map(p => `<option value="${p.i}">${esc(p.name || '?')}${parentOf.get(p) ? ' (' + esc(parentOf.get(p).name) + ')' : ''}</option>`).join('')}</select></label>` : ''}
+    ${targets.length ? `<label class="f">Move under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
     ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${n.leaf ? 'checked' : ''}> 🍃 Leaf (last generation)</label>` : ''}
     <div class="r end">${n !== root ? '<button id="mDel" title="Removes everyone below too (Undo brings it back)">🗑 Remove</button>' : ''}${['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n) ? '<button id="mShape" title="Put this branch back to its automatic shape">↺ Reset shape</button>' : ''}<span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
   const $ = id => document.getElementById(id), kids = $('mKids');
@@ -541,7 +570,7 @@ function openMenu(n, x, y) {
     if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name })); }
     else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
     if ($('mOrder')) { const k = +$('mOrder').value; if (sibs[k] !== n) { sibs.splice(sibs.indexOf(n), 1); sibs.splice(k, 0, n); } } // branches swap sides to match
-    const to = $('mMove')?.value && nodes[+$('mMove').value];
+    const to = moveTo;
     if (to) {
       oldParent.children = oldParent.children.filter(c => c !== n);
       to.children.push(n); to.leaf = false;
@@ -557,6 +586,8 @@ function openMenu(n, x, y) {
   };
   $('mCount').oninput = () => { if (parseInt($('mCount').value) > 0) { $('mAdd').click(); $('mCount').focus(); } }; // boxes follow the number
   if ($('mLeaf')) $('mLeaf').onchange = () => { $('mAddRow').hidden = $('mLeaf').checked; if ($('mLeaf').checked) kids.innerHTML = ''; };
+  let moveTo = null;
+  if ($('mMoveQ')) attachPicker($('mMoveQ'), $('mMoveS'), $('mMoveX'), () => targets, p => { moveTo = p; });
   if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
   if ($('mDel')) $('mDel').onclick = () => { for (const p of nodes) p.children = p.children.filter(c => c !== n); closeMenu(); update(); };
   $('mClose').onclick = closeMenu;
@@ -682,7 +713,10 @@ svg.addEventListener('click', e => {
   const g = e.target.closest('[data-i]');
   if (!g || dragMoved) return;
   e.stopPropagation();
-  openMenu(nodes[+g.dataset.i], e.clientX, e.clientY);
+  const n = nodes[+g.dataset.i];
+  if (menu.dataset.mode === 'find' && menu.style.display !== 'none') return findTap(n); // Find open: tap = pick
+  if (viewKey) return tapPerson(n); // read-only link: tap two people = how they're related
+  openMenu(n, e.clientX, e.clientY);
 });
 scroller.addEventListener('click', e => { if (!e.target.closest('[data-i]')) closeMenu(); });
 
@@ -874,25 +908,45 @@ function drawHighlight() {
   g.innerHTML = (d ? `<path d="${d}" stroke="#ffd84a" stroke-width="18" stroke-opacity=".6" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#fffbe0" stroke-width="5" fill="none" stroke-linecap="round"/>` : '')
     + ring(hl.a, '#ffb300') + (hl.b ? ring(hl.b, '#ffb300') + (hl.lca !== hl.a && hl.lca !== hl.b ? ring(hl.lca, '#e0533d') : '') : '');
 }
-// What A is to B. Everyone is male; children are listed eldest first (leftmost = eldest).
+// What A is to B, in the words the family uses. Everyone is male; brothers are listed eldest first, and a whole
+// family line is senior or junior by the brother it comes from (leftmost line = elder), so distant ભાઈ/કાકા get it too.
+// Returns the word + whether it takes "ના" (respected elders: કાકા, દાદા…) or "નો" (ભાઈ, ભત્રીજો…).
 function relation(A, B) {
   const up = n => { const r = []; for (let c = n; c; c = c.par) r.push(c); return r; };
   const upA = up(A), upB = up(B), lca = upA.find(c => upB.includes(c)), a = upA.indexOf(lca), b = upB.indexOf(lca);
-  const elder = (x, y) => x.par.children.indexOf(x) < y.par.children.indexOf(y); // x, y are brothers
-  let t = null;
-  if (a === 0) t = [, ['પિતા', 'father'], ['દાદા', 'grandfather'], ['પરદાદા', 'great-grandfather']][b] || [`${b} પેઢી ઉપરના પૂર્વજ`, `ancestor, ${b} generations up`];
-  else if (b === 0) t = [, ['પુત્ર', 'son'], ['પૌત્ર', 'grandson'], ['પ્રપૌત્ર', 'great-grandson']][a] || [`${a} પેઢી નીચેના વંશજ`, `descendant, ${a} generations down`];
-  else if (a === 1 && b === 1) t = elder(A, B) ? ['મોટો ભાઈ', 'elder brother'] : ['નાનો ભાઈ', 'younger brother'];
-  else if (a === 1 && b === 2) t = elder(A, upB[1]) ? ['મોટા બાપા', "father's elder brother"] : ['કાકા', "father's younger brother"];
-  else if (a === 2 && b === 1) t = ['ભત્રીજો', "brother's son (nephew)"];
-  else if (a === 1 && b === 3) t = ['દાદા (દાદાના ભાઈ)', "grandfather's brother"];
-  else if (a === 3 && b === 1) t = ['ભાઈનો પૌત્ર', "brother's grandson"];
-  else if (a === 2 && b === 2) t = ['પિતરાઈ ભાઈ', 'cousin'];
-  else if (a === 2 && b === 3) t = ['પિતરાઈ કાકા', "father's cousin"];
-  else if (a === 3 && b === 2) t = ['પિતરાઈ ભત્રીજો', "cousin's son"];
-  else if (a === 3 && b === 3) t = ['બીજા પિતરાઈ ભાઈ', 'second cousin'];
-  return { lca, a, b, t };
+  const g = b - a; // generations A is above B (negative = below)
+  // where the two lines split: the brothers they come from, eldest first = senior line
+  const elderLine = a > 0 && b > 0 && lca.children.indexOf(upA[a - 1]) < lca.children.indexOf(upB[b - 1]);
+  let word, elderTerm = false;
+  if (a === 0) { word = [, 'પિતા', 'દાદા', 'પરદાદા'][b] || `${b} પેઢી ઉપરના દાદા`; elderTerm = true; }           // B's own forefather
+  else if (b === 0) word = [, 'દીકરો', 'પૌત્ર', 'પ્રપૌત્ર'][a] || `${a} પેઢી નીચેનો વંશજ`;                       // B's own descendant
+  else if (g === 0) { word = elderLine ? 'મોટા ભાઈ' : 'નાનો ભાઈ'; elderTerm = elderLine; }                    // same generation
+  else if (g > 0) { word = g === 1 ? (elderLine ? 'મોટા બાપા' : 'કાકા') : [, , 'દાદા', 'પરદાદા'][g] || `${g} પેઢી ઉપરના દાદા`; elderTerm = true; }
+  else word = [, 'ભત્રીજો', 'પૌત્ર', 'પ્રપૌત્ર'][-g] || `${-g} પેઢી નીચેનો વંશજ`;
+  return { lca, a, b, g, word, of: elderTerm ? 'ના' : 'નો' };
 }
+// the relationship text (Find panel and the tap card share it)
+function relationHTML(A, B) {
+  const r = relation(A, B), back = relation(B, A), nm = n => `<b>${esc(n.name)}</b>`;
+  const say = (x, y, rel) => `<div class="rel">${nm(x)}, ${esc(y.name)}${rel.of} <b class="term">${rel.word}</b> થાય</div>`;
+  const higher = r.g > 0 ? A : B, gen = r.g === 0 ? 'બંને એક જ પેઢીમાં' : `${esc(higher.name)} ${Math.abs(r.g)} પેઢી ઉપર`;
+  const common = r.lca === A || r.lca === B ? '' : ` · Common ancestor: ${nm(r.lca)} (${r.a} & ${r.b} પેઢી નીચે)`;
+  return { r, html: say(A, B, r) + say(B, A, back) + `<small>પેઢી: ${gen}${common}</small>` };
+}
+// Tap two people on the tree (read-only links): the first lights up his line, the second shows how they're related.
+function tapPerson(n) {
+  const card = document.getElementById('relCard'), body = card.firstElementChild;
+  if (hl && !hl.b && hl.a === n) return clearRel(); // tapping him again = deselect
+  if (!hl || hl.b) {
+    hl = { a: n };
+    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· son of ${esc(n.par.name)}</small>` : ''}</div><small>👆 Now tap another person to see how they're related</small>`;
+  } else {
+    const { r, html } = relationHTML(hl.a, n);
+    hl = { a: hl.a, b: n, lca: r.lca }; body.innerHTML = html;
+  }
+  card.hidden = false; drawHighlight();
+}
+function clearRel() { hl = null; drawHighlight(); document.getElementById('relCard').hidden = true; }
 // smooth pan/zoom so the given drawing points fill the free part of the screen
 function flyTo(pts) {
   const xs = pts.map(p => p[0] + geo.ox), ys = pts.map(p => p[1] + geo.oy), r = scroller.getBoundingClientRect();
@@ -912,79 +966,160 @@ function flyTo(pts) {
   };
   requestAnimationFrame(stepF);
 }
+// Type-to-search person picker (Find, Move under): matching names with their father as tappable rows.
+// onPick(person) on a pick, onPick(null) while typing / cleared. Enter picks the first match.
+function attachPicker(inp, list, clearBtn, pool, onPick) {
+  const sync = () => { clearBtn.hidden = !inp.value; };
+  inp.oninput = () => {
+    onPick(null); sync();
+    const q = inp.value.trim().toLowerCase();
+    const hits = q ? pool().filter(n => n.name.toLowerCase().includes(q)).slice(0, 8) : [];
+    list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(no name)')}${n.par ? `<small> · son of ${esc(n.par.name || '?')}</small>` : ''}</button>`).join('')
+      || (q ? '<small>No one with that name</small>' : '');
+    list.querySelectorAll('button').forEach(b => b.onclick = () => { const n = nodes[+b.dataset.p]; inp.value = n.name; list.innerHTML = ''; sync(); onPick(n); });
+  };
+  inp.onkeydown = e => {
+    const first = list.querySelector('button');
+    if (e.key === 'Enter' && !e.isComposing && first) { e.preventDefault(); e.stopPropagation(); first.click(); }
+  };
+  clearBtn.onclick = () => { inp.value = ''; list.innerHTML = ''; sync(); onPick(null); inp.focus(); };
+  sync();
+}
+let findTap = null;
 function openFind(x, y) {
-  stopGrow();
-  const byLabel = new Map(); nodes.forEach(n => byLabel.has(who(n)) || byLabel.set(who(n), n));
+  stopGrow(); document.getElementById('relCard').hidden = true;
+  const sel = { A: hl?.a || null, B: hl?.b || null };
+  const field = (k, label, ph) => `
+    <label class="f">${label}<span class="pick"><input id="f${k}" placeholder="${ph}" autocomplete="off" value="${sel[k] ? esc(sel[k].name) : ''}"><button id="x${k}" type="button" title="Clear">✕</button></span></label>
+    <div id="s${k}" class="sugg"></div>`;
   menu.innerHTML = `
     <b>🔍 Find a person</b>
-    <label class="f">Person<input id="fA" list="fList" placeholder="Type a name" autocomplete="off" value="${hl ? esc(who(hl.a)) : ''}"></label>
-    <label class="f">How is he related to… <span style="font-weight:400">(optional)</span><input id="fB" list="fList" placeholder="Second person" autocomplete="off" value="${hl?.b ? esc(who(hl.b)) : ''}"></label>
-    <datalist id="fList">${[...byLabel.keys()].map(k => `<option value="${esc(k)}">`).join('')}</datalist>
+    ${field('A', 'Person', 'Type a name')}
+    ${field('B', 'How is he related to… <span style="font-weight:400">(optional)</span>', 'Second person')}
+    <small>Tip: or just tap two people on the tree.</small>
     <div id="fOut"></div>
-    <div class="r end"><button id="fClear">Clear</button><span style="flex:1"></span><button id="mClose" class="primary">Done</button></div>`;
+    <div class="r end"><button id="fSwap" title="Swap the two people">⇅ Swap</button><span style="flex:1"></span><button id="mClose" class="primary">Done</button></div>`;
   const $ = id => document.getElementById(id), out = $('fOut');
-  const show = () => {
-    const A = byLabel.get($('fA').value), B = byLabel.get($('fB').value);
-    if (!A) { out.innerHTML = $('fA').value ? '<small>Pick a name from the list.</small>' : ''; return; }
+  const show = (fly = true) => {
+    const A = sel.A || sel.B, B = sel.A ? sel.B : null; // only one filled in (either box) = show that person
+    $('fSwap').hidden = !(A && B);
+    if (!A) { hl = null; drawHighlight(); out.innerHTML = ''; return; }
     if (!B || B === A) {
-      hl = { a: A }; drawHighlight(); flyTo([spot(A)]);
-      out.innerHTML = `<small>Showing <b>${esc(A.name)}</b> and his line back to <b>${esc(root.name)}</b>.</small>`;
+      hl = { a: A }; drawHighlight(); if (fly) flyTo([spot(A)]);
+      out.innerHTML = `<small>${B === A ? 'That’s the same person, pick someone else. ' : ''}Showing <b>${esc(A.name)}</b> and his line back to <b>${esc(root.name)}</b>.</small>`;
       return;
     }
-    const r = relation(A, B), back = relation(B, A), nm = n => `<b>${esc(n.name)}</b>`;
-    hl = { a: A, b: B, lca: r.lca }; drawHighlight(); flyTo([spot(A), spot(B), spot(r.lca)]);
-    out.innerHTML = r.t
-      ? `<div class="rel">${nm(A)} is ${nm(B)}'s <b class="term">${r.t[0]}</b> <small>(${r.t[1]})</small></div>
-         <div class="rel">${nm(B)} is ${nm(A)}'s <b class="term">${back.t[0]}</b> <small>(${back.t[1]})</small></div>
-         <small>Common ancestor: ${nm(r.lca)}</small>`
-      : `<div class="rel">Same family: common ancestor ${nm(r.lca)}</div>
-         <small>${nm(A)} is ${r.a} generations below him, ${nm(B)} is ${r.b}.</small>`;
+    const { r, html } = relationHTML(A, B);
+    hl = { a: A, b: B, lca: r.lca }; drawHighlight(); if (fly) flyTo([spot(A), spot(B), spot(r.lca)]);
+    out.innerHTML = html;
   };
-  $('fA').oninput = $('fB').oninput = show;
-  $('fClear').onclick = () => { $('fA').value = $('fB').value = ''; hl = null; drawHighlight(); out.innerHTML = ''; $('fA').focus(); };
+  for (const k of ['A', 'B']) attachPicker($('f' + k), $('s' + k), $('x' + k), () => nodes, n => { sel[k] = n; show(); });
+  $('fSwap').onclick = () => { [sel.A, sel.B] = [sel.B, sel.A]; $('fA').value = sel.A?.name || ''; $('fB').value = sel.B?.name || ''; $('xA').hidden = !$('fA').value; $('xB').hidden = !$('fB').value; show(); };
+  findTap = n => { // tapping people on the tree fills the boxes: first person, then second, then starts over
+    const k = !sel.A || sel.B ? 'A' : 'B';
+    if (k === 'A') { sel.B = null; $('fB').value = ''; $('xB').hidden = true; $('sB').innerHTML = ''; }
+    sel[k] = n; $('f' + k).value = n.name; $('x' + k).hidden = false; $('s' + k).innerHTML = '';
+    show(false);
+  };
   $('mClose').onclick = closeMenu;
   menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
-  showMenu(x, y);
+  showMenu(x, y, 'find');
   show();
-  if (!hl) $('fA').focus();
+  if (!sel.A && innerWidth > 700) $('fA').focus(); // phones: don't pop the keyboard, tapping the tree is easier
 }
 
-// ---- watch it grow: the finished picture is uncovered outward from the trunk base, one generation per step ----
-let growing = null;
+// ---- watch it grow: the finished drawing is uncovered along the wood itself. The trunk rises, then every branch
+// extends from its parent at one steady speed (long branches take longer), names and named leaves appear as their
+// branch reaches them, and the leafy crown blooms at the end. Done with an SVG mask, so nothing is redrawn.
+let growing = null, growTimers = [];
 function stopGrow() {
-  clearTimeout(growing); growing = null;
-  wrapEl.style.transition = ''; wrapEl.style.clipPath = '';
+  growTimers.forEach(clearTimeout); growTimers = []; growing = null;
+  wrapEl.style.visibility = '';
+  ['growMask', 'growCrown', 'growCrownImg', 'growDefs'].forEach(id => document.getElementById(id)?.remove());
+  svg.querySelector(':scope > g[mask]')?.removeAttribute('mask');
+  svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
+  const fol = document.getElementById('folc'); fol.style.transition = ''; fol.style.opacity = '';
   document.getElementById('growCap').classList.remove('on');
 }
 function grow() {
   stopGrow();
   if (!geo || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  closeMenu(); fit();
-  const gen = n => { let g = 1; for (let c = n; c.par; c = c.par) g++; return g; };
-  const G = []; // per generation: [reach from the trunk base, people]
-  for (const n of nodes) {
-    const g = gen(n), [x, y] = spot(n), reach = Math.hypot(x, y - geo.T) + (n.leaf ? LEAF * 0.6 : 80);
-    G[g] = G[g] || [0, 0]; G[g][0] = Math.max(G[g][0], reach); G[g][1]++;
-  }
-  const cx = geo.ox, cy = geo.oy + geo.T, cap = document.getElementById('growCap');
-  const setR = (r, ms) => { wrapEl.style.transition = ms ? `clip-path ${ms}ms ease-out` : ''; wrapEl.style.clipPath = `circle(${r}px at ${cx}px ${cy}px)`; };
-  setR(0, 0);
-  let g = 1, r = 0;
-  const step = () => {
-    if (g >= G.length) {
-      setR(Math.hypot(W, H) * 1.2, 900);
-      cap.textContent = `🌳 ${G.length - 1} પેઢી · ${G.length - 1} generations · ${nodes.length} people`;
-      growing = setTimeout(stopGrow, 2800);
-      return;
+  closeMenu(); fit(); if (hl) clearRel();
+  growing = true;
+  const later = (ms, f) => growTimers.push(setTimeout(f, ms));
+  wrapEl.style.visibility = 'hidden'; // no flash of the finished tree before the first growing frame
+  const begin = () => document.getElementById('loader').classList.contains('done') ? run() : later(50, begin); // wait for the loader to lift
+  begin();
+}
+function run() {
+  // Crisp & quick (~4 s), per common motion guidance: each piece ≤ ~600 ms, small parent→child offsets, ease-out,
+  // nothing blurred. Trunk draws up, then every branch draws outward as soon as its parent is done (longer = slower),
+  // brothers 50 ms apart eldest first; names fade in as their branch finishes, named leaves pop, the crown fades in
+  // around each new branch. Masks only — the finished drawing is never redrawn.
+  const { T, fork, trunk } = geo, cap = document.getElementById('growCap'), fol = document.getElementById('folc');
+  const curveLen = P => {
+    let L = 0, q = P[0];
+    for (let k = 1; k <= 16; k++) {
+      const t = k / 16, u = 1 - t, p = [0, 1].map(i => u*u*u*P[0][i] + 3*u*u*t*P[1][i] + 3*u*t*t*P[2][i] + t*t*t*P[3][i]);
+      L += Math.hypot(p[0] - q[0], p[1] - q[1]); q = p;
     }
-    const ms = G[g][1] === 1 ? 450 : 800;
-    r = Math.max(r, G[g][0]); setR(r, ms);
-    cap.textContent = `પેઢી ${g} · Generation ${g} · ${G[g][1]} ${G[g][1] === 1 ? 'person' : 'people'}`;
-    cap.classList.add('on');
-    g++; growing = setTimeout(step, ms + 150);
+    return L;
   };
-  const begin = () => document.getElementById('loader').classList.contains('done') ? step() : (growing = setTimeout(begin, 100)); // wait for the loader to lift
-  growing = setTimeout(begin, 50);
+  const TRUNK = 600, branches = nodes.filter(c => c.fan && c !== fork);
+  branches.forEach(c => c.L = curveLen(c.P));
+  const longest = Math.max(1, ...branches.map(c => c.L)), when = new Map([[fork, [0, TRUNK]]]);
+  for (const c of nodes) if (c.fan && c !== fork) { // nodes are parents-first, so the parent's end is known
+    const [d0, l0] = when.get(c.par), start = d0 + l0 + c.par.children.indexOf(c) * 50;
+    when.set(c, [start, Math.round(300 + 300 * c.L / longest)]);
+  }
+  const TOTAL = Math.max(...[...when.values()].map(([d, l]) => d + l));
+  const draw = (d, w, [delay, dur]) => `<path d="${d}" stroke="#fff" stroke-width="${w}" stroke-linecap="round" fill="none" pathLength="1" stroke-dasharray="1 2" style="animation: grow-line ${dur}ms cubic-bezier(.2,.7,.3,1) ${delay}ms both"/>`;
+  const fadeAt = (t, dur = 300) => `animation: grow-fade ${dur}ms ease-out ${t}ms both`;
+  // wood: crisp bands just wider than each branch (its name rides inside it)
+  let wood = `<rect x="-1e5" y="${T - 45}" width="2e5" height="1e5" fill="#fff"/>` // ground, grass, roots
+    + draw(`M0 ${T + 40} L0 -60`, 160, [0, TRUNK]);
+  if (geo.titleY !== null) wood += `<rect x="-1e5" y="-1e5" width="2e5" height="${1e5 + geo.titleY}" fill="#fff" style="${fadeAt(0, 500)}"/>`; // title first
+  // crown: soft patches of leaves fading in around each branch as it grows (radial gradient, no blur filter)
+  let crown = '';
+  for (const c of branches) {
+    const [delay, dur] = when.get(c);
+    wood += draw(`M${c.P[0]} C${c.P[1]} ${c.P[2]} ${c.P[3]}`, (c.w || 30) + 14, [delay, dur]);
+    const [x, y] = spot(c), [mx, my] = [0, 1].map(i => (c.P[0][i] + 3 * c.P[1][i] + 3 * c.P[2][i] + c.P[3][i]) / 8);
+    if (c.leaf || !c.children.length) wood += `<circle class="pop" cx="${x}" cy="${y}" r="${c.leaf ? 75 : 90}" fill="#fff" style="animation-delay:${delay + dur - 60}ms"/>`;
+    crown += `<circle cx="${mx}" cy="${my}" r="170" fill="url(#growSoft)" style="${fadeAt(delay + dur * 0.4, 450)}"/>`
+      + `<circle cx="${x}" cy="${y}" r="${c.leaf ? 190 : 170}" fill="url(#growSoft)" style="${fadeAt(delay + dur * 0.8, 450)}"/>`;
+  }
+  const all = `<rect x="-1e5" y="-1e5" width="2e5" height="2e5" fill="#fff" style="${fadeAt(TOTAL, 350)}"/>`; // anything left
+  const box = 'maskUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5"';
+  svg.insertAdjacentHTML('afterbegin', `<defs id="growDefs"><radialGradient id="growSoft"><stop offset=".45" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>`
+    + `<mask id="growMask" ${box}>${wood}${all}</mask><mask id="growCrown" ${box}>${crown}${all}</mask>`);
+  const g0 = svg.querySelector(':scope > g:not([id])');
+  g0.setAttribute('mask', 'url(#growMask)');
+  wrapEl.style.visibility = ''; // masks are on: show it again in this same step
+  if (folURL) { // the leafy crown, as a picture under the wood, uncovered by its own soft mask
+    g0.insertAdjacentHTML('beforebegin', `<g id="growCrownImg" mask="url(#growCrown)" transform="translate(${geo.ox} ${geo.oy})"><image href="${folURL}" x="${-geo.ox}" y="${-geo.oy}" width="${W}" height="${H}" preserveAspectRatio="none"/></g>`);
+    fol.style.transition = 'none'; fol.style.opacity = '0';
+  }
+  // names fade in as their branch finishes (trunk names as the trunk passes them); named leaves pop with them
+  const fade = (n, t) => svg.querySelectorAll(`[data-i="${n.i}"]`).forEach(e => { e.dataset.grow = 1; e.style.animation = fadeAt(t, 250); });
+  trunk.forEach(n => fade(n, Math.round((T + 40 - spot(n)[1]) / (T + 100) * TRUNK)));
+  for (const c of branches) { const [delay, dur] = when.get(c); fade(c, delay + dur - 80); }
+  // caption: the trunk's generations together, then each generation as its first branch starts
+  const gen = n => { let g = 1; for (let c = n; c.par; c = c.par) g++; return g; };
+  const tg = trunk.length, people = [], first = [];
+  for (const n of nodes) { const g = gen(n); people[g] = (people[g] || 0) + 1; if (g > tg) first[g] = Math.min(first[g] ?? Infinity, when.get(n)[0]); }
+  const later = (t, f) => growTimers.push(setTimeout(f, t));
+  const say = (g0, g1, n) => { const gs = g0 === g1 ? `${g0}` : `${g0}–${g1}`; cap.textContent = `પેઢી ${gs} · Generation ${gs} · ${n} ${n === 1 ? 'person' : 'people'}`; cap.classList.add('on'); };
+  say(1, tg, tg);
+  for (let g = tg + 1; g < people.length; g++) later(first[g], () => say(g, g, people[g]));
+  later(TOTAL, () => { cap.textContent = `🌳 ${people.length - 1} પેઢી · ${people.length - 1} generations · ${nodes.length} people`; });
+  later(TOTAL + 400, () => { // hand the finished picture back
+    fol.style.transition = 'none'; fol.style.opacity = '';
+    ['growMask', 'growCrown', 'growCrownImg', 'growDefs'].forEach(id => document.getElementById(id)?.remove());
+    g0.removeAttribute('mask');
+    svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
+  });
+  later(TOTAL + 2000, stopGrow);
 }
 scroller.addEventListener('pointerdown', () => { if (growing) stopGrow(); }); // tap = skip
 
