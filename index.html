@@ -17,7 +17,11 @@
   /* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
   #dragcover { position: fixed; inset: 0; cursor: grabbing; display: none; z-index: 5; }
   #wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-  @media (pointer: coarse) { #wrap { will-change: auto; } }
+  @media (pointer: coarse) {
+    #wrap { will-change: auto; }
+    /* Let a second finger reach the tree after the first starts a drag. */
+    #dragcover { pointer-events: none; }
+  }
   svg { display: block; position: relative; font-family: 'Noto Serif Gujarati', serif; }
   #folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
   #handles circle { cursor: move; }
@@ -214,6 +218,7 @@ const esc = s => s.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = document.getElementById('svg'), scroller = document.getElementById('scroll'), menu = document.getElementById('menu');
 let nodes = [], W = 0, H = 0, z = 1;
 const mobileMotion = matchMedia('(pointer: coarse)').matches;
+const androidZoom = mobileMotion && /Android/i.test(navigator.userAgent);
 
 const BARK = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
@@ -594,7 +599,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     });
   }
   if (buildFoliage) foliageCache = { key: folKey, scene: fol.concat(inner, sprouts, ends), branchSeeds };
-  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
+  // Repeating SVG bark textures stall Android GPU rasterisation on wide pinch-outs.
+  s += `<defs>${defs}</defs><g fill="${live || androidZoom ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
   fan.forEach(n => {
     if (n.d === 0 || !n.leaf) return;
@@ -966,6 +972,9 @@ scroller.addEventListener('click', e => { if (!e.target.closest('[data-i]')) { l
 // ---- zoom & pan: GPU transform (no relayout per step), sharp redraw once you stop ----
 let tx = 0, ty = 0, settle, flyFrame = 0;
 const wrapEl = document.getElementById('wrap');
+// Android Chrome otherwise re-rasterises the SVG throughout each pinch.
+// Keep that layer stable between gestures too: recycling it causes long GPU stalls.
+if (androidZoom) wrapEl.style.willChange = 'transform';
 // The tree stays on its own GPU layer, so panning/zooming just moves pixels (no repaint of ~5000 leaves).
 // After zooming stops, re-rasterise once at the new scale so it isn't blurry.
 let lastZ = z, frame = 0;
@@ -1019,6 +1028,7 @@ scroller.addEventListener('pointerdown', e => {
   touches.set(e.pointerId, [e.clientX, e.clientY]);
   if (touches.size === 2) { // second finger: pinch-zoom instead of whatever the first finger started
     labelDrag = shapeDrag = drag = null; dragMoved = true; lastMeTap = null;
+    dragcover.style.display = 'none';
     pinch = { ...pinchState(), z, tx, ty };
     return;
   }
