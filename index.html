@@ -579,13 +579,28 @@ function openShare(x, y) {
       <input id="sUrl" readonly value="${esc(url)}">
       <div class="r"><button id="sCopy">📋 Copy</button>${navigator.share ? '<button id="sSend">📤 Send…</button>' : ''}<a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a></div>
       <small id="sMsg">${note || (upToDate ? '✅ Family sees your latest tree.' : '⚠️ You changed the tree after saving this link. Tap <b>Update link</b> so family sees the changes.')}</small>
-      <div class="r end"><button id="sNew" title="Make a separate link with a different name (this one keeps working)">Other name</button><span style="flex:1"></span><button id="mClose">Close</button><button id="sUpd" class="primary" ${upToDate ? 'disabled' : ''}>Update link</button></div>`;
+      <div class="r end"><button id="sNew" title="Make a separate link with a different name (this one keeps working)">Other name</button><span style="flex:1"></span><button id="mClose">Close</button><button id="sUpd" class="primary" ${upToDate ? 'disabled' : ''}>Update link</button></div>
+      <div class="r"><button id="sDel" title="Remove this link: anyone opening it will see 'Link not found'">🗑 Delete link</button></div>`;
     $('mClose').onclick = closeMenu;
     $('sUrl').onfocus = e => e.target.select();
     $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Copied!', () => $('sUrl').select());
     if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
     $('sUpd').onclick = () => upload(localStorage.getItem('shareKey'), $('sUpd'));
     $('sNew').onclick = () => nameView();
+    $('sDel').onclick = async () => {
+      const btn = $('sDel');
+      if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = '⚠️ Tap again to delete for everyone'; return; }
+      btn.disabled = true; $('sMsg').textContent = 'Deleting…';
+      try {
+        const r = await fetch('/api/share/' + localStorage.getItem('shareKey'), { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret }) });
+        if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || 'Could not delete the link'); // 404 = already gone
+        localStorage.removeItem('shareKey'); localStorage.removeItem('shareSaved');
+        nameView(); $('sMsg').textContent = '🗑 Link deleted. You can make a new one here.';
+      } catch (err) {
+        $('sMsg').textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
+        btn.disabled = false;
+      }
+    };
     menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
   };
   const nameView = () => {

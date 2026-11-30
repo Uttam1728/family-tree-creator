@@ -1,6 +1,6 @@
 // Shared read-only trees, stored in Cloudflare KV (binding SHARES).
 //   GET  /api/share/<key>                  -> the tree JSON
-//   POST /api/share  {key?, tree, secret}  -> {key}; a key can only be overwritten by the browser that made it
+//   POST /api/share  {key?, tree, secret}  -> {key}; a key can only be overwritten (or deleted) by the browser that made it
 const KEY = /^[a-z0-9-]{3,30}$/;
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -11,6 +11,18 @@ export async function onRequestGet({ params, env }) {
   const tree = KEY.test(key) ? await env.SHARES.get(key) : null;
   if (!tree) return json({ error: 'not found' }, 404);
   return new Response(tree, { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+}
+
+// DELETE /api/share/<key>  {secret}  -> only the browser that made the link can remove it
+export async function onRequestDelete({ params, request, env }) {
+  const key = params.key?.[0] || '';
+  const { secret } = await request.json().catch(() => ({}));
+  if (!KEY.test(key) || typeof secret !== 'string') return json({ error: 'bad request' }, 400);
+  const old = await env.SHARES.getWithMetadata(key);
+  if (old.value === null) return json({ error: 'not found' }, 404);
+  if (old.metadata?.owner !== await hash(secret)) return json({ error: 'Only the phone/browser that made this link can delete it' }, 403);
+  await env.SHARES.delete(key);
+  return json({ deleted: key });
 }
 
 export async function onRequestPost({ request, env }) {
