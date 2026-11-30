@@ -47,6 +47,22 @@
   #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
   #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
   #menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+  #growCap { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; pointer-events: none; white-space: nowrap;
+    background: #fffaf2ee; border: 1px solid #d6b896; border-radius: 999px; padding: 8px 18px; font-weight: 700; color: #4a2c12; box-shadow: 0 2px 8px #0002; opacity: 0; transition: opacity .3s; }
+  #growCap.on { opacity: 1; }
+  #hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
+  @keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
+  #menu .rel { line-height: 1.5; }
+  #menu .rel .term { color: #8a3b12; font-size: 1.1em; }
+  @media print { #growCap, #hl { display: none !important; } }
+  #loader { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); color: #4a2c12; font-size: 18px; font-weight: 600; transition: opacity .4s, visibility .4s; }
+  #loader small { font-size: 14px; font-weight: 400; color: #6b3e1e; }
+  #loader .sprout { font-size: 56px; animation: grow 1.2s ease-in-out infinite alternate; }
+  #loader.done { opacity: 0; visibility: hidden; }
+  @keyframes grow { from { transform: scale(.85); opacity: .6; } to { transform: scale(1.05); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #loader .sprout { animation: none; } }
+  @media print { #loader { display: none !important; } }
   body.view .edit, body:not(.view) .viewonly { display: none !important; }
   body.view svg [data-i], body.view #title, body.view header h1 { cursor: inherit !important; }
   #hint .touch { display: none; }
@@ -90,11 +106,15 @@
   <button class="edit" onclick="root=sample();update();fit()" title="Load the Radadiya family tree">Test data</button>
   <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button>
   <span class="sep"></span>
+  <button onclick="openFind(event.clientX, event.clientY + 20); event.stopPropagation()" title="Find a person, or see how two people are related">🔍 Find</button>
+  <button onclick="grow()" title="Watch the tree grow, generation by generation">▶ Grow</button>
   <span class="seg"><button onclick="zoomBy(1/1.25)" title="Zoom out">−</button><button onclick="fit()" title="Fit the whole tree on screen">Fit</button><button onclick="zoomBy(1.25)" title="Zoom in">+</button></span>
   <button class="primary" onclick="print()" title="Print or save as PDF (A4 landscape)">🖨 Print / PDF</button>
 </header>
 <div id="scroll"><div id="wrap"><canvas id="folc"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+<div id="loader"><div class="sprout">🌳</div><div>Loading family tree…</div><small>પરિવાર વૃક્ષ લોડ થાય છે…</small></div>
 <div id="menu"></div>
+<div id="growCap"></div>
 <div id="dragcover"></div>
 
 <script>
@@ -107,6 +127,8 @@ const sample = () => structuredClone(SAMPLE);
 // Shared link /s/<key>: read-only view of someone's tree, loaded from the server; never touches this browser's own tree.
 const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
 if (viewKey) document.body.classList.add('view');
+// Private edit link /e/<key>#<secret>: loads that online tree here for editing (the secret never leaves the # part).
+const editKey = location.pathname.match(/^\/e\/([a-z0-9-]{3,30})\/?$/)?.[1], editSecret = decodeURIComponent(location.hash.slice(1));
 // Shared trees come from other people: keep only plain names/flags/numbers (shape numbers go straight into the SVG).
 const clean = t => {
   const n = { name: String(t?.name ?? ''), leaf: !!t?.leaf, children: (Array.isArray(t?.children) ? t.children : []).map(clean) };
@@ -161,10 +183,15 @@ const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f1
 // Background foliage (~7000 leaves) is painted once into a canvas behind the SVG: panning/zooming a bitmap is
 // cheap, while thousands of live SVG shapes made Chrome re-raster every frame. Repainted on each edit.
 let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
+// Loading screen stays up until the final tree (fonts + shared data) has its leaves painted, so the
+// stump -> branches -> leaves build-up is never seen.
+let treeReady = false;
+const painted = () => { if (treeReady) document.getElementById('loader').classList.add('done'); };
+setTimeout(() => { treeReady = true; painted(); }, 10000); // never stuck behind the loader
 function paintFoliage(content, ox, oy) {
   const c = document.getElementById('folc'), token = ++folToken;
   c.style.width = W + 'px'; c.style.height = H + 'px';
-  if (!content) { c.width = c.height = 0; return; }
+  if (!content) { c.width = c.height = 0; return painted(); }
   const k = Math.min(2, Math.sqrt(16e6 / (W * H))), cw = Math.round(W * k), ch = Math.round(H * k);
   const src = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="0 0 ${W} ${H}"><defs>${FOL_DEFS}</defs><g transform="translate(${ox} ${oy})">${content}</g></svg>`;
   const img = new Image(), url = URL.createObjectURL(new Blob([src], { type: 'image/svg+xml' }));
@@ -173,6 +200,7 @@ function paintFoliage(content, ox, oy) {
     if (token !== folToken) return; // a newer render already started
     c.width = cw; c.height = ch;
     c.getContext('2d').drawImage(img, 0, 0, cw, ch);
+    painted();
   };
   img.src = url;
 }
@@ -224,8 +252,10 @@ function declutter() {
   }
 }
 
+let geo = null; // drawing geometry kept for search highlight, fly-to and the grow animation
 function render() {
   nodes = all(root); nodes.forEach((n, i) => n.i = i);
+  root.par = null; nodes.forEach(p => p.children.forEach(c => c.par = p));
   // Trunk = the single-child chain from the eldest ancestor; the canopy fans out from the first fork.
   const trunk = [root];
   while (trunk.at(-1).children.length === 1) trunk.push(trunk.at(-1).children[0]);
@@ -266,9 +296,10 @@ function render() {
   const titleH = root.title === '' ? 0 : root.subtitle === '' ? 130 : 180;
   // small trees: make room for the whole title (≈42px per letter at 72px, 18px for the subtitle)
   const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18) : 0;
-  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 30;
+  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
+  geo = { ox, oy, T: trunkLen, trunk, fork };
 
   const T = trunkLen, cxm = (cx0 + cx1) / 2, cym = (cy0 + cy1) / 2;
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // seeded: foliage stays put
@@ -425,7 +456,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     });
   }
   fol += inner + sprouts + ends;
-  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g>${ridges}<g fill="#b07a48" opacity=".3">${light}</g>${twig}${names}`;
+  s += `<defs>${defs}</defs><g fill="${live ? '#5a3418' : 'url(#barkp)'}">${wood}</g>${ridges}<g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
   fan.forEach(n => {
     if (n.d === 0 || !n.leaf) return;
@@ -450,6 +481,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   if (titleH) s += `<g id="title" style="cursor:pointer"><text x="${minX + 50}" y="${minY + 95}" font-size="72" font-weight="700" fill="#4a2c12" stroke="#fffaf0" stroke-width="6" stroke-linejoin="round" paint-order="stroke">${esc(title)}</text>`
      + (subtitle ? `<text x="${minX + 54}" y="${minY + 140}" font-size="32" font-style="italic" fill="#6b4a22" stroke="#fffaf0" stroke-width="4" paint-order="stroke" letter-spacing="2">${esc(subtitle)}</text>` : '')
      + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
+  // credit under the ground: part of the picture, so it shows on screen, shared links and Print/PDF alike
+  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with family-tree-creator.pages.dev · app by Ushank Radadiya</text>`;
   s += '<g id="handles"></g></g>';
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -468,7 +501,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   // keep the view still when the drawing's extents change (e.g. a branch dragged outward)
   if (prevO) { tx -= (ox - prevO[0]) * z; ty -= (oy - prevO[1]) * z; applyZoom(); }
   prevO = [ox, oy];
-  drawHandles();
+  drawHandles(); drawHighlight();
   const wrap = document.getElementById('wrap');
   wrap.style.width = W + 'px'; wrap.style.height = H + 'px'; wrap.style.setProperty('--ar', W / H);
 }
@@ -492,10 +525,12 @@ function openMenu(n, x, y) {
   const parentOf = new Map(); nodes.forEach(p => p.children.forEach(c => parentOf.set(c, p)));
   const mine = new Set(all(n)), oldParent = parentOf.get(n);
   const targets = n === root ? [] : nodes.filter(p => !mine.has(p) && p !== oldParent && !p.leaf);
+  const sibs = oldParent ? oldParent.children : []; // eldest first = leftmost branch
   menu.innerHTML = `
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
     <div id="mAddRow" class="r" ${n.leaf ? 'hidden' : ''}>Add <input id="mCount" type="number" min="1" max="50" value="1"> children <button id="mAdd">Add</button></div>
     <div id="mKids"></div>
+    ${sibs.length > 1 ? `<label class="r">Birth order <select id="mOrder" style="flex:0 1 auto">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' (eldest)' : ''}</option>`).join('')}</select> of ${sibs.length} brothers</label>` : ''}
     ${targets.length ? `<label class="r">Move under <select id="mMove"><option value="">— keep under ${esc(oldParent.name || '?')} —</option>${targets.map(p => `<option value="${p.i}">${esc(p.name || '?')}${parentOf.get(p) ? ' (' + esc(parentOf.get(p).name) + ')' : ''}</option>`).join('')}</select></label>` : ''}
     ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${n.leaf ? 'checked' : ''}> 🍃 Leaf (last generation)</label>` : ''}
     <div class="r end">${n !== root ? '<button id="mDel" title="Removes everyone below too (Undo brings it back)">🗑 Remove</button>' : ''}${['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n) ? '<button id="mShape" title="Put this branch back to its automatic shape">↺ Reset shape</button>' : ''}<span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
@@ -505,6 +540,7 @@ function openMenu(n, x, y) {
     const names = [...kids.querySelectorAll('input')].map(i => i.value.trim());
     if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name })); }
     else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
+    if ($('mOrder')) { const k = +$('mOrder').value; if (sibs[k] !== n) { sibs.splice(sibs.indexOf(n), 1); sibs.splice(k, 0, n); } } // branches swap sides to match
     const to = $('mMove')?.value && nodes[+$('mMove').value];
     if (to) {
       oldParent.children = oldParent.children.filter(c => c !== n);
@@ -551,19 +587,37 @@ function openTitle(x, y) {
   showMenu(x, y);
   document.getElementById('tTitle').focus();
 }
-// Share: upload a read-only copy under a short name. This browser keeps a secret so only it can update that name later.
-// Once made, Share opens straight to "your link" (copy / send / update), so the same link is reused.
-function openShare(x, y) {
-  let secret = localStorage.getItem('shareSecret');
-  if (!secret) localStorage.setItem('shareSecret', secret = crypto.randomUUID());
+// 1200×630 picture of the tree for link previews (WhatsApp etc.): leaves canvas + the drawing, on the sky colours.
+// Names use the viewer's system Gujarati font (web fonts don't load inside an SVG picture).
+async function snapshot() {
+  const c = document.createElement('canvas'); c.width = 1200; c.height = 630;
+  const g = c.getContext('2d'), sky = g.createLinearGradient(0, 0, 0, 630), fol = document.getElementById('folc');
+  sky.addColorStop(0, '#bfe3ff'); sky.addColorStop(0.55, '#f2fbff'); sky.addColorStop(1, '#e3f3d0');
+  g.fillStyle = sky; g.fillRect(0, 0, 1200, 630);
+  const k = Math.min(1200 / W, 630 / H) * 0.96, w = W * k, h = H * k, x = (1200 - w) / 2, y = (630 - h) / 2;
+  if (fol.width) g.drawImage(fol, x, y, w, h);
+  const copy = svg.cloneNode(true);
+  copy.querySelector('#hl')?.replaceChildren(); copy.querySelector('#handles')?.replaceChildren();
+  copy.setAttribute('font-family', "'Noto Serif Gujarati', 'Noto Sans Gujarati', 'Gujarati Sangam MN', Shruti, serif");
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
+  try { const img = new Image(); img.src = url; await img.decode(); g.drawImage(img, x, y, w, h); }
+  finally { URL.revokeObjectURL(url); }
+  return c.toDataURL('image/jpeg', 0.82);
+}
+// Share: upload a read-only copy under a short name. Each link has its own secret, kept in this browser (and carried by
+// the private edit link), so only you can update or delete it. Once made, Share opens straight to "your link".
+function openShare(x, y, note) {
+  const secrets = JSON.parse(localStorage.getItem('shareSecrets') || '{}');
+  const secretOf = key => secrets[key] || localStorage.getItem('shareSecret'); // 'shareSecret' = links made before per-link secrets
   const $ = id => document.getElementById(id);
-  const upload = async (key, btn) => {
+  const upload = async (key, btn, secret) => {
     btn.disabled = true; $('sMsg').textContent = 'Saving…';
     try {
-      const tree = ser();
-      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret }) });
+      const tree = ser(), image = await snapshot().catch(() => undefined); // no picture (e.g. browser refused) = plain preview
+      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret, image }) });
       const res = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(res.error || 'Could not save the link');
+      secrets[res.key] = secret; localStorage.setItem('shareSecrets', JSON.stringify(secrets));
       localStorage.setItem('shareKey', res.key); localStorage.setItem('shareSaved', tree);
       linkView('✅ Saved. Family sees your latest tree.');
     } catch (err) {
@@ -572,27 +626,33 @@ function openShare(x, y) {
     }
   };
   const linkView = note => {
-    const url = `${location.origin}/s/${localStorage.getItem('shareKey')}`, upToDate = localStorage.getItem('shareSaved') === ser();
+    const key = localStorage.getItem('shareKey'), url = `${location.origin}/s/${key}`, upToDate = localStorage.getItem('shareSaved') === ser();
+    const editUrl = `${location.origin}/e/${key}#${encodeURIComponent(secretOf(key) || '')}`;
     menu.innerHTML = `
       <b>🔗 Your share link</b>
       <input id="sUrl" readonly value="${esc(url)}">
       <div class="r"><button id="sCopy">📋 Copy</button>${navigator.share ? '<button id="sSend">📤 Send…</button>' : ''}<a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a></div>
       <small id="sMsg">${note || (upToDate ? '✅ Family sees your latest tree.' : '⚠️ You changed the tree after saving this link. Tap <b>Update link</b> so family sees the changes.')}</small>
       <div class="r end"><button id="sNew" title="Make a separate link with a different name (this one keeps working)">Other name</button><span style="flex:1"></span><button id="mClose">Close</button><button id="sUpd" class="primary" ${upToDate ? 'disabled' : ''}>Update link</button></div>
+      <details><summary>🔑 Private edit link (only for you)</summary>
+        <small>Open it on any phone or computer to keep editing this tree there. Keep it to yourself: anyone with it can change or delete your shared tree.</small>
+        <div class="r"><button id="sEdit">📋 Copy edit link</button></div></details>
       <div class="r"><button id="sDel" title="Remove this link: anyone opening it will see 'Link not found'">🗑 Delete link</button></div>`;
     $('mClose').onclick = closeMenu;
     $('sUrl').onfocus = e => e.target.select();
     $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Copied!', () => $('sUrl').select());
     if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
-    $('sUpd').onclick = () => upload(localStorage.getItem('shareKey'), $('sUpd'));
+    $('sUpd').onclick = () => upload(key, $('sUpd'), secretOf(key));
+    $('sEdit').onclick = () => navigator.clipboard.writeText(editUrl).then(() => $('sMsg').textContent = '🔑 Edit link copied. Save it somewhere private (e.g. WhatsApp "Message yourself").', () => $('sMsg').textContent = editUrl);
     $('sNew').onclick = () => nameView();
     $('sDel').onclick = async () => {
       const btn = $('sDel');
       if (!btn.dataset.armed) { btn.dataset.armed = 1; btn.textContent = '⚠️ Tap again to delete for everyone'; return; }
       btn.disabled = true; $('sMsg').textContent = 'Deleting…';
       try {
-        const r = await fetch('/api/share/' + localStorage.getItem('shareKey'), { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret }) });
+        const r = await fetch('/api/share/' + key, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secret: secretOf(key) }) });
         if (!r.ok && r.status !== 404) throw new Error((await r.json().catch(() => ({}))).error || 'Could not delete the link'); // 404 = already gone
+        delete secrets[key]; localStorage.setItem('shareSecrets', JSON.stringify(secrets));
         localStorage.removeItem('shareKey'); localStorage.removeItem('shareSaved');
         nameView(); $('sMsg').textContent = '🗑 Link deleted. You can make a new one here.';
       } catch (err) {
@@ -608,13 +668,13 @@ function openShare(x, y) {
       <label class="f">Link name<input id="sKey" placeholder="e.g. radadiya (blank = random)" autocapitalize="off"></label>
       <small id="sMsg">Viewers can look, zoom and print, but not edit.</small>
       <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="mSave" class="primary">Create link</button></div>`;
-    const create = () => upload($('sKey').value.trim().toLowerCase(), $('mSave'));
+    const create = () => { const k = $('sKey').value.trim().toLowerCase(); upload(k, $('mSave'), secrets[k] || crypto.randomUUID()); };
     $('mClose').onclick = closeMenu;
     $('mSave').onclick = create;
     menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
     $('sKey').focus();
   };
-  localStorage.getItem('shareKey') ? linkView() : nameView();
+  localStorage.getItem('shareKey') ? linkView(note) : nameView();
   showMenu(x, y);
 }
 svg.addEventListener('click', e => {
@@ -789,6 +849,145 @@ function resetShapes() {
   update();
 }
 
+
+// ---- find a person & "how are we related?" ----
+// spot = where a person sits on the drawing (group coords): leaf centre, branch end, or name on the trunk
+const spot = n => n.fan && n !== geo.fork
+  ? (n.leaf ? [n.x + LEAF / 2 * Math.cos(n.a), n.y - LEAF / 2 * Math.sin(n.a)] : [n.x, n.y])
+  : [0, 32 + (geo.trunk.length - 1 - geo.trunk.indexOf(n)) * 34];
+const who = n => (n.name || '(no name)') + (n.par ? ` (${n.par.name || '?'})` : '');
+let hl = null; // { a, b?, lca? } people to light up
+function chainD(n, stop) { // glowing route from a person back toward an ancestor, along the branches
+  let d = n.leaf ? `M${spot(n)} L${n.x},${n.y}` : '';
+  for (let c = n; c !== stop && c.par; c = c.par) {
+    if (c.fan && c !== geo.fork) { d += `M${c.P[3]} C${c.P[2]} ${c.P[1]} ${c.P[0]}`; if (c.par === geo.fork) d += `M0,0 L${spot(geo.fork)}`; }
+    else d += `M${spot(c)} L${spot(c.par)}`;
+  }
+  return d;
+}
+function drawHighlight() {
+  const g = document.getElementById('hl');
+  if (!g) return;
+  if (!hl || !nodes.includes(hl.a) || (hl.b && !nodes.includes(hl.b))) { hl = null; g.innerHTML = ''; return; }
+  const d = chainD(hl.a, hl.b ? hl.lca : undefined) + (hl.b ? chainD(hl.b, hl.lca) : '');
+  const ring = (n, c) => { const [x, y] = spot(n); return `<circle class="ring" cx="${x}" cy="${y}" r="${n.leaf ? 70 : 38}" stroke="${c}"/>`; };
+  g.innerHTML = (d ? `<path d="${d}" stroke="#ffd84a" stroke-width="18" stroke-opacity=".6" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#fffbe0" stroke-width="5" fill="none" stroke-linecap="round"/>` : '')
+    + ring(hl.a, '#ffb300') + (hl.b ? ring(hl.b, '#ffb300') + (hl.lca !== hl.a && hl.lca !== hl.b ? ring(hl.lca, '#e0533d') : '') : '');
+}
+// What A is to B. Everyone is male; children are listed eldest first (leftmost = eldest).
+function relation(A, B) {
+  const up = n => { const r = []; for (let c = n; c; c = c.par) r.push(c); return r; };
+  const upA = up(A), upB = up(B), lca = upA.find(c => upB.includes(c)), a = upA.indexOf(lca), b = upB.indexOf(lca);
+  const elder = (x, y) => x.par.children.indexOf(x) < y.par.children.indexOf(y); // x, y are brothers
+  let t = null;
+  if (a === 0) t = [, ['પિતા', 'father'], ['દાદા', 'grandfather'], ['પરદાદા', 'great-grandfather']][b] || [`${b} પેઢી ઉપરના પૂર્વજ`, `ancestor, ${b} generations up`];
+  else if (b === 0) t = [, ['પુત્ર', 'son'], ['પૌત્ર', 'grandson'], ['પ્રપૌત્ર', 'great-grandson']][a] || [`${a} પેઢી નીચેના વંશજ`, `descendant, ${a} generations down`];
+  else if (a === 1 && b === 1) t = elder(A, B) ? ['મોટો ભાઈ', 'elder brother'] : ['નાનો ભાઈ', 'younger brother'];
+  else if (a === 1 && b === 2) t = elder(A, upB[1]) ? ['મોટા બાપા', "father's elder brother"] : ['કાકા', "father's younger brother"];
+  else if (a === 2 && b === 1) t = ['ભત્રીજો', "brother's son (nephew)"];
+  else if (a === 1 && b === 3) t = ['દાદા (દાદાના ભાઈ)', "grandfather's brother"];
+  else if (a === 3 && b === 1) t = ['ભાઈનો પૌત્ર', "brother's grandson"];
+  else if (a === 2 && b === 2) t = ['પિતરાઈ ભાઈ', 'cousin'];
+  else if (a === 2 && b === 3) t = ['પિતરાઈ કાકા', "father's cousin"];
+  else if (a === 3 && b === 2) t = ['પિતરાઈ ભત્રીજો', "cousin's son"];
+  else if (a === 3 && b === 3) t = ['બીજા પિતરાઈ ભાઈ', 'second cousin'];
+  return { lca, a, b, t };
+}
+// smooth pan/zoom so the given drawing points fill the free part of the screen
+function flyTo(pts) {
+  const xs = pts.map(p => p[0] + geo.ox), ys = pts.map(p => p[1] + geo.oy), r = scroller.getBoundingClientRect();
+  // keep clear of the open panel: phone = it covers the top, desktop = it floats on one side
+  const m = menu.style.display !== 'none' && menu.getBoundingClientRect(), phone = innerWidth <= 700;
+  const top = m && phone ? Math.max(0, m.bottom - r.top) : 0, left = m && !phone && m.left < r.width / 2 ? Math.max(0, m.right - r.left) : 0;
+  const right = m && !phone && !left ? Math.max(0, r.right - m.left) : 0;
+  const cw = Math.max(160, r.width - left - right), ch = Math.max(120, r.height - top);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const z2 = Math.max(0.05, Math.min(1.1, cw / (x1 - x0 + 280), ch / (y1 - y0 + 280)));
+  const t2 = [left + cw / 2 - (x0 + x1) / 2 * z2, top + ch / 2 - (y0 + y1) / 2 * z2], from = [tx, ty, z], t0 = performance.now();
+  const stepF = now => {
+    const k = Math.min(1, (now - t0) / 450), e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    tx = from[0] + (t2[0] - from[0]) * e; ty = from[1] + (t2[1] - from[1]) * e; z = from[2] + (z2 - from[2]) * e;
+    applyZoom();
+    if (k < 1) requestAnimationFrame(stepF);
+  };
+  requestAnimationFrame(stepF);
+}
+function openFind(x, y) {
+  stopGrow();
+  const byLabel = new Map(); nodes.forEach(n => byLabel.has(who(n)) || byLabel.set(who(n), n));
+  menu.innerHTML = `
+    <b>🔍 Find a person</b>
+    <label class="f">Person<input id="fA" list="fList" placeholder="Type a name" autocomplete="off" value="${hl ? esc(who(hl.a)) : ''}"></label>
+    <label class="f">How is he related to… <span style="font-weight:400">(optional)</span><input id="fB" list="fList" placeholder="Second person" autocomplete="off" value="${hl?.b ? esc(who(hl.b)) : ''}"></label>
+    <datalist id="fList">${[...byLabel.keys()].map(k => `<option value="${esc(k)}">`).join('')}</datalist>
+    <div id="fOut"></div>
+    <div class="r end"><button id="fClear">Clear</button><span style="flex:1"></span><button id="mClose" class="primary">Done</button></div>`;
+  const $ = id => document.getElementById(id), out = $('fOut');
+  const show = () => {
+    const A = byLabel.get($('fA').value), B = byLabel.get($('fB').value);
+    if (!A) { out.innerHTML = $('fA').value ? '<small>Pick a name from the list.</small>' : ''; return; }
+    if (!B || B === A) {
+      hl = { a: A }; drawHighlight(); flyTo([spot(A)]);
+      out.innerHTML = `<small>Showing <b>${esc(A.name)}</b> and his line back to <b>${esc(root.name)}</b>.</small>`;
+      return;
+    }
+    const r = relation(A, B), back = relation(B, A), nm = n => `<b>${esc(n.name)}</b>`;
+    hl = { a: A, b: B, lca: r.lca }; drawHighlight(); flyTo([spot(A), spot(B), spot(r.lca)]);
+    out.innerHTML = r.t
+      ? `<div class="rel">${nm(A)} is ${nm(B)}'s <b class="term">${r.t[0]}</b> <small>(${r.t[1]})</small></div>
+         <div class="rel">${nm(B)} is ${nm(A)}'s <b class="term">${back.t[0]}</b> <small>(${back.t[1]})</small></div>
+         <small>Common ancestor: ${nm(r.lca)}</small>`
+      : `<div class="rel">Same family: common ancestor ${nm(r.lca)}</div>
+         <small>${nm(A)} is ${r.a} generations below him, ${nm(B)} is ${r.b}.</small>`;
+  };
+  $('fA').oninput = $('fB').oninput = show;
+  $('fClear').onclick = () => { $('fA').value = $('fB').value = ''; hl = null; drawHighlight(); out.innerHTML = ''; $('fA').focus(); };
+  $('mClose').onclick = closeMenu;
+  menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
+  showMenu(x, y);
+  show();
+  if (!hl) $('fA').focus();
+}
+
+// ---- watch it grow: the finished picture is uncovered outward from the trunk base, one generation per step ----
+let growing = null;
+function stopGrow() {
+  clearTimeout(growing); growing = null;
+  wrapEl.style.transition = ''; wrapEl.style.clipPath = '';
+  document.getElementById('growCap').classList.remove('on');
+}
+function grow() {
+  stopGrow();
+  if (!geo || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  closeMenu(); fit();
+  const gen = n => { let g = 1; for (let c = n; c.par; c = c.par) g++; return g; };
+  const G = []; // per generation: [reach from the trunk base, people]
+  for (const n of nodes) {
+    const g = gen(n), [x, y] = spot(n), reach = Math.hypot(x, y - geo.T) + (n.leaf ? LEAF * 0.6 : 80);
+    G[g] = G[g] || [0, 0]; G[g][0] = Math.max(G[g][0], reach); G[g][1]++;
+  }
+  const cx = geo.ox, cy = geo.oy + geo.T, cap = document.getElementById('growCap');
+  const setR = (r, ms) => { wrapEl.style.transition = ms ? `clip-path ${ms}ms ease-out` : ''; wrapEl.style.clipPath = `circle(${r}px at ${cx}px ${cy}px)`; };
+  setR(0, 0);
+  let g = 1, r = 0;
+  const step = () => {
+    if (g >= G.length) {
+      setR(Math.hypot(W, H) * 1.2, 900);
+      cap.textContent = `🌳 ${G.length - 1} પેઢી · ${G.length - 1} generations · ${nodes.length} people`;
+      growing = setTimeout(stopGrow, 2800);
+      return;
+    }
+    const ms = G[g][1] === 1 ? 450 : 800;
+    r = Math.max(r, G[g][0]); setR(r, ms);
+    cap.textContent = `પેઢી ${g} · Generation ${g} · ${G[g][1]} ${G[g][1] === 1 ? 'person' : 'people'}`;
+    cap.classList.add('on');
+    g++; growing = setTimeout(step, ms + 150);
+  };
+  const begin = () => document.getElementById('loader').classList.contains('done') ? step() : (growing = setTimeout(begin, 100)); // wait for the loader to lift
+  growing = setTimeout(begin, 50);
+}
+scroller.addEventListener('pointerdown', () => { if (growing) stopGrow(); }); // tap = skip
+
 // Print: CSS in @media print scales the tree to the paper (svg viewBox + canvas at 100%).
 
 
@@ -796,12 +995,28 @@ let fitW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
 const HINT = document.getElementById('hint').innerHTML;
 render(); fit(); syncUndo();
-document.fonts.ready.then(() => render());
-if (viewKey) fetch('/api/share/' + viewKey)
+const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
-  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; })
-  .catch(() => { root = { ...fresh(), name: 'Link not found' }; })
-  .then(() => { render(); fit(); });
+  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; return true; })
+  .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
+const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
+  .then(r => { if (!r.ok || r.headers.get('x-owner') !== '1') throw 0; return r.json(); })
+  .then(t => {
+    root = clean(t); update(); // Undo brings back what was on this device before
+    localStorage.setItem('shareSecrets', JSON.stringify({ ...JSON.parse(localStorage.getItem('shareSecrets') || '{}'), [editKey]: editSecret }));
+    localStorage.setItem('shareKey', editKey); localStorage.setItem('shareSaved', ser());
+    return true;
+  }, () => false)
+  .finally(() => history.replaceState(null, '', '/')); // keep the secret out of the address bar
+Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
+  treeReady = true; render(); fit(); // final draw; its leaves lift the loader
+  if (viewKey && ok) grow(); // shared link: the tree grows in front of them as soon as the loader lifts
+  if (!editKey) return;
+  if (ok) return openShare(innerWidth / 2 - 135, 70, `✅ Opened your tree “${esc(editKey)}”. Edit it here, then tap <b>Update link</b> so family sees the changes.`);
+  menu.innerHTML = `<b>⚠️ This edit link doesn't work</b><small>It may have been deleted, or only part of it was copied. The tree on this device is unchanged.</small><div class="r end"><button id="mClose" class="primary">OK</button></div>`;
+  document.getElementById('mClose').onclick = closeMenu;
+  showMenu(innerWidth / 2 - 135, 70);
+});
 </script>
 </body>
 </html>
