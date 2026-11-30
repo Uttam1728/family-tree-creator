@@ -17,6 +17,7 @@
   /* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
   #dragcover { position: fixed; inset: 0; cursor: grabbing; display: none; z-index: 5; }
   #wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  @media (pointer: coarse) { #wrap { will-change: auto; } }
   svg { display: block; position: relative; font-family: 'Noto Serif Gujarati', serif; }
   #folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
   #handles circle { cursor: move; }
@@ -93,6 +94,7 @@
   #loader small { font-size: 14px; font-weight: 400; color: #6b3e1e; }
   #loader .sprout { font-size: 56px; animation: grow 1.2s ease-in-out infinite alternate; }
   #loader.done { opacity: 0; visibility: hidden; }
+  #loader.done .sprout { animation: none; }
   @keyframes grow { from { transform: scale(.85); opacity: .6; } to { transform: scale(1.05); opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { #loader .sprout { animation: none; } }
   @media print { #loader { display: none !important; } }
@@ -211,6 +213,7 @@ const all = (n, out = []) => (out.push(n), n.children.forEach(c => all(c, out)),
 const esc = s => s.replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 const svg = document.getElementById('svg'), scroller = document.getElementById('scroll'), menu = document.getElementById('menu');
 let nodes = [], W = 0, H = 0, z = 1;
+const mobileMotion = matchMedia('(pointer: coarse)').matches;
 
 const BARK = (() => {
   const c = document.createElement('canvas'); c.width = c.height = 256;
@@ -976,8 +979,10 @@ function applyZoom() {
     clearTimeout(settle);
     settle = setTimeout(() => {
       drawHandles();
-      wrapEl.style.willChange = 'auto';
-      requestAnimationFrame(() => requestAnimationFrame(() => wrapEl.style.willChange = 'transform'));
+      if (!mobileMotion) {
+        wrapEl.style.willChange = 'auto';
+        requestAnimationFrame(() => requestAnimationFrame(() => wrapEl.style.willChange = 'transform'));
+      }
     }, 400);
   });
 }
@@ -1294,16 +1299,14 @@ function openFind(x, y) {
   if (!sel.A && innerWidth > 700) $('fA').focus(); // phones: don't pop the keyboard, tapping the tree is easier
 }
 
-// ---- watch it grow: the finished drawing is uncovered along the wood itself. The trunk rises, then every branch
-// extends from its parent at one steady speed (long branches take longer), names and named leaves appear as their
-// branch reaches them, and the leafy crown blooms at the end. Done with an SVG mask, so nothing is redrawn.
+// ---- Grow: phones reveal generations using visibility; desktop draws branch overlays and fades in pieces.
 let growing = null, growTimers = [];
 function stopGrow() {
   growTimers.forEach(clearTimeout); growTimers = []; growing = null;
   wrapEl.style.visibility = '';
   document.getElementById('growLines')?.remove();
-  svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
-  const fol = document.getElementById('folc'); fol.style.transition = 'none'; fol.style.opacity = '';
+  svg.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; e.style.visibility = ''; delete e.dataset.grow; });
+  const fol = document.getElementById('folc'); fol.style.transition = 'none'; fol.style.opacity = ''; fol.style.visibility = '';
   document.getElementById('growCap').classList.remove('on');
 }
 function grow() {
@@ -1313,11 +1316,48 @@ function grow() {
   growing = true;
   const later = (ms, f) => growTimers.push(setTimeout(f, ms));
   wrapEl.style.visibility = 'hidden'; // no flash of the finished tree before the first growing frame
-  const begin = () => document.getElementById('loader').classList.contains('done') ? run() : later(50, begin); // wait for the loader to lift
+  const begin = () => document.getElementById('loader').classList.contains('done') ? (mobileMotion ? runMobileGrow() : run()) : later(50, begin); // wait for the loader to lift
   begin();
 }
+function runMobileGrow() {
+  // Avoid hundreds of SVG opacity/dash animations and their graphics resources on phones.
+  const cap = document.getElementById('growCap'), fol = document.getElementById('folc');
+  const pieces = new Map(), levels = new Map();
+  for (const element of svg.querySelectorAll('[data-b], [data-i], #title, #hl')) {
+    element.dataset.grow = 1; element.style.visibility = 'hidden';
+    const key = element.dataset.b ?? element.dataset.i ?? element.id;
+    if (!pieces.has(key)) pieces.set(key, []);
+    pieces.get(key).push(element);
+  }
+  const show = key => (pieces.get(String(key)) || []).forEach(element => { element.style.visibility = ''; });
+  for (const n of nodes) {
+    let generation = 1; for (let ancestor = n.par; ancestor; ancestor = ancestor.par) generation++;
+    if (!levels.has(generation)) levels.set(generation, []);
+    levels.get(generation).push(n);
+  }
+  const generations = [...levels.keys()].sort((a, b) => a - b);
+  fol.style.transition = 'none'; fol.style.opacity = '1'; fol.style.visibility = 'hidden';
+  wrapEl.style.visibility = '';
+  show('title'); show('t');
+  const reveal = generation => {
+    const people = levels.get(generation);
+    people.forEach(n => show(n.i));
+    cap.textContent = `પેઢી ${generation} · Generation ${generation} · ${people.length} ${people.length === 1 ? 'person' : 'people'}`;
+    cap.classList.add('on');
+  };
+  reveal(generations[0]);
+  generations.slice(1).forEach((generation, i) => {
+    growTimers.push(setTimeout(() => reveal(generation), (i + 1) * 300));
+  });
+  const total = generations.length * 300;
+  growTimers.push(setTimeout(() => {
+    fol.style.visibility = ''; show('hl');
+    cap.textContent = `🌳 ${generations.length} પેઢી · ${generations.length} generations · ${nodes.length} people`;
+  }, total));
+  growTimers.push(setTimeout(stopGrow, total + 800));
+}
 function run() {
-  // Crisp & quick (~4 s), and smooth on iPhones too (no masks or filters — WebKit doesn't animate inside masks):
+  // Desktop sequence (phones use runMobileGrow to avoid many simultaneous SVG animations):
   // a brown line draws along the trunk, then along every branch as soon as its parent is done (longer = slower,
   // brothers 50 ms apart, eldest first); as each line arrives the real textured branch, its name and leaves fade in
   // and the line fades away. The leafy crown fills in generation by generation.
