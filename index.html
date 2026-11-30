@@ -553,42 +553,55 @@ function openTitle(x, y) {
   document.getElementById('tTitle').focus();
 }
 // Share: upload a read-only copy under a short name. This browser keeps a secret so only it can update that name later.
+// Once made, Share opens straight to "your link" (copy / send / update), so the same link is reused.
 function openShare(x, y) {
   let secret = localStorage.getItem('shareSecret');
   if (!secret) localStorage.setItem('shareSecret', secret = crypto.randomUUID());
-  menu.innerHTML = `
-    <b>🔗 Share a read-only copy</b>
-    <label class="f">Link name<input id="sKey" value="${esc(localStorage.getItem('shareKey') || '')}" placeholder="e.g. radadiya (blank = random)" autocapitalize="off"></label>
-    <small id="sMsg">Viewers can look, zoom and print, but not edit. Share again with the same name to update the link.</small>
-    <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="mSave" class="primary">Create link</button></div>`;
-  const $ = id => document.getElementById(id), msg = $('sMsg');
-  const create = async () => {
-    $('mSave').disabled = true; msg.textContent = 'Creating…';
+  const $ = id => document.getElementById(id);
+  const upload = async (key, btn) => {
+    btn.disabled = true; $('sMsg').textContent = 'Saving…';
     try {
-      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: $('sKey').value.trim().toLowerCase(), tree: ser(), secret }) });
+      const tree = ser();
+      const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, tree, secret }) });
       const res = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(res.error || 'Could not create the link');
-      localStorage.setItem('shareKey', res.key);
-      const url = `${location.origin}/s/${res.key}`;
-      menu.innerHTML = `
-        <b>✅ Link ready</b>
-        <input id="sUrl" readonly value="${esc(url)}">
-        <small id="sMsg">Anyone with this link sees the tree as it is now.</small>
-        <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="sCopy">Copy</button>${navigator.share ? '<button id="sSend" class="primary">Send…</button>' : ''}</div>`;
-      $('mClose').onclick = closeMenu;
-      $('sUrl').onfocus = e => e.target.select();
-      $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = 'Copied!', () => $('sUrl').select());
-      if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
+      if (!r.ok) throw new Error(res.error || 'Could not save the link');
+      localStorage.setItem('shareKey', res.key); localStorage.setItem('shareSaved', tree);
+      linkView('✅ Saved. Family sees your latest tree.');
     } catch (err) {
-      msg.textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
-      $('mSave').disabled = false;
+      $('sMsg').textContent = err.message === 'Failed to fetch' ? 'No internet connection' : err.message;
+      btn.disabled = false;
     }
   };
-  $('mClose').onclick = closeMenu;
-  $('mSave').onclick = create;
-  menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
+  const linkView = note => {
+    const url = `${location.origin}/s/${localStorage.getItem('shareKey')}`, upToDate = localStorage.getItem('shareSaved') === ser();
+    menu.innerHTML = `
+      <b>🔗 Your share link</b>
+      <input id="sUrl" readonly value="${esc(url)}">
+      <div class="r"><button id="sCopy">📋 Copy</button>${navigator.share ? '<button id="sSend">📤 Send…</button>' : ''}<a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a></div>
+      <small id="sMsg">${note || (upToDate ? '✅ Family sees your latest tree.' : '⚠️ You changed the tree after saving this link. Tap <b>Update link</b> so family sees the changes.')}</small>
+      <div class="r end"><button id="sNew" title="Make a separate link with a different name (this one keeps working)">Other name</button><span style="flex:1"></span><button id="mClose">Close</button><button id="sUpd" class="primary" ${upToDate ? 'disabled' : ''}>Update link</button></div>`;
+    $('mClose').onclick = closeMenu;
+    $('sUrl').onfocus = e => e.target.select();
+    $('sCopy').onclick = () => navigator.clipboard.writeText(url).then(() => $('sMsg').textContent = '📋 Copied!', () => $('sUrl').select());
+    if ($('sSend')) $('sSend').onclick = () => navigator.share({ title: root.title || 'Family Tree', url }).catch(() => {});
+    $('sUpd').onclick = () => upload(localStorage.getItem('shareKey'), $('sUpd'));
+    $('sNew').onclick = () => nameView();
+    menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
+  };
+  const nameView = () => {
+    menu.innerHTML = `
+      <b>🔗 Share a read-only copy</b>
+      <label class="f">Link name<input id="sKey" placeholder="e.g. radadiya (blank = random)" autocapitalize="off"></label>
+      <small id="sMsg">Viewers can look, zoom and print, but not edit.</small>
+      <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button><button id="mSave" class="primary">Create link</button></div>`;
+    const create = () => upload($('sKey').value.trim().toLowerCase(), $('mSave'));
+    $('mClose').onclick = closeMenu;
+    $('mSave').onclick = create;
+    menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter' && e.target.id === 'sKey') { e.preventDefault(); create(); } };
+    $('sKey').focus();
+  };
+  localStorage.getItem('shareKey') ? linkView() : nameView();
   showMenu(x, y);
-  $('sKey').focus();
 }
 svg.addEventListener('click', e => {
   if (e.target.closest('#title') && !dragMoved) { e.stopPropagation(); return openTitle(e.clientX, e.clientY); }
