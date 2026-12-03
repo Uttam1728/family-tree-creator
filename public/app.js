@@ -245,10 +245,13 @@ function render() {
     n.n = n.children.reduce((t, c) => t + c.n, 0); // descendants at the tips, drives branch thickness
     n.s = (n.children[0].s + n.children.at(-1).s) / 2;
   })(fork, 0);
-  const fan = all(fork), L = Math.max(slot, 1);
+  const fan = all(fork), L = Math.max(slot, 1), D = Math.max(1, ...fan.map(n => n.d)), FULL = 20, FILL = 8;
+  const full = L >= FULL, fill = L < FILL; // FULL: own branches make the crown; FILL: below this, extra leaves complete it
   const polar = (r, a) => [r * Math.cos(a), -r * Math.sin(a)];
   fan.forEach(n => {
-    n.a = (A0 - (A0 - A1) * n.s / L) * DEG;
+    // smaller trees: inner generations rise steeply and the crown spreads wide, like a real tree (not a candelabra)
+    const spread = full ? 1 : D === 1 ? 0.9 : 0.45 + 0.27 * (n.d - 1) / (D - 1); // outermost ≈ 165°: side branches never turn down // outermost: 0.9, so no leaf droops below level
+    n.a = (90 + (A0 - (A0 - A1) * n.s / L - 90) * spread) * DEG;
     n.r = n.d ? R0 + (n.d - 1) * RING : 0;
     [n.x, n.y] = polar(n.r, n.a);
   });
@@ -260,18 +263,26 @@ function render() {
   })(fork, 0, 0);
   const at = (n, dist, ang) => [n.x + dist * Math.cos(ang), n.y - dist * Math.sin(ang)]; // point beyond a node, outward
 
-  // Canopy oval around every branch tip (leaf tips stick out further).
+  // Crown around every branch tip. Most families fill it by themselves: an oval hugging the tips. A tiny one gets a
+  // full round dome (a bit wider than tall, even for one person), completed with extra leaves further down.
   const tips = fan.map(n => at(n, n.leaf ? LEAF : 50, n.a)).concat([[0, 0]]);
   const xs = tips.map(p => p[0]), ys = tips.map(p => p[1]);
-  const cx0 = Math.min(...xs) - 40, cx1 = Math.max(...xs) + 40, cy0 = Math.min(...ys) - 40, cy1 = Math.max(...ys) + 40;
-  const hasCanopy = fan.length > 1;
-  const trunkLen = Math.max(70 + trunk.length * 34, (hasCanopy ? cy1 : 0) + 60);
+  const ccx = (Math.min(...xs) + Math.max(...xs)) / 2, ARY = 0.72, CROWN_MIN = 300, LIFT = 0.4;
+  let ccy = (Math.min(...ys) + Math.max(...ys)) / 2, crx = (Math.max(...xs) - Math.min(...xs)) / 2 + 40, cry = (Math.max(...ys) - Math.min(...ys)) / 2 + 40;
+  if (fill) {
+    const fitCrown = () => { crx = Math.max(CROWN_MIN, ...tips.map(([x, y]) => Math.hypot(x - ccx, (y - ccy) / ARY) + 40)); };
+    fitCrown();
+    if (crx === CROWN_MIN) { ccy = Math.min(ccy, -LIFT * crx * ARY); fitCrown(); } // small tree: crown sits on the trunk top, not around it
+    cry = crx * ARY;
+  }
+  const cx0 = ccx - crx, cx1 = ccx + crx, cy0 = ccy - cry, cy1 = ccy + cry;
+  const trunkLen = Math.max(70 + trunk.length * 34, cy1 + 60);
 
   // a strip of sky above the tree is reserved for the family title, so it never covers branches or leaves
   const titleH = root.title === '' ? 0 : root.subtitle === '' ? 130 : 180;
   // small trees: make room for the whole title (≈42px per letter at 72px, 18px for the subtitle)
   const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18) : 0;
-  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = (hasCanopy ? cy0 : -40) - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
+  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
   geo = { ox, oy, T: trunkLen, trunk, fork, titleY: titleH ? minY + titleH : null };
@@ -346,7 +357,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   const ex = (cx1 - cx0) / 2 * 0.93, ey = (cy1 - cy0) / 2 * 0.93;
   const tipOf = n => n.leaf ? at(n, LEAF / 2, n.a) : [n.x, n.y];
   const fol = [];
-  if (hasCanopy && buildFoliage) {
+  if (buildFoliage) {
     fol.push(['mass', cxm, cym, ex, ey]);
     fan.forEach(n => {
       if (n.d >= 2 || n.leaf) {
@@ -381,7 +392,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
     const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
     wood += `<g data-b="${c.i}"><path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
-    if (hasCanopy && buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
+    if (buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
       const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
       for (let k = 1; k < steps; k++) {
         const t = k / steps, [bx, by] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1, ta = Math.atan2(dy, dx) / DEG;
@@ -417,17 +428,58 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     defs += `<path id="b${c.i}" d="M${Q[0]} C${Q[1]} ${Q[2]} ${Q[3]}"/>`;
     names += `<g data-i="${c.i}"><text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="#2a1608" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}</g>`;
   }));
+  // Smaller families: invisible guide lines through the empty parts of the crown, for extra leaves to fill it.
+  // No wood is drawn there: a branch without a name would look like a missing person.
+  // Own random stream: the same tree always gets the same leaves, with or without cached foliage.
+  let dseed = 11; const drnd = () => (dseed = (dseed * 16807) % 2147483647) / 2147483647;
+  const woodPts = [[0, 0, TRUNK_W / 2, 't']], extra = [];
+  fan.forEach(c => c.P && [0.25, 0.5, 0.75, 1].forEach(t => { const [x, y] = bez(c.P, t); woodPts.push([x, y, wOf(c) / 2, c.i]); }));
+  fan.forEach(c => c.leaf && woodPts.push([...tipOf(c), 3, c.i]));
+  const spots = [];
+  for (const [f, m] of full ? [] : [[0.42, 5], [0.72, 9], [0.92, 13]]) for (let k = 0; k < m; k++) {
+    const th = (-15 + 210 * (k + 0.5) / m) * DEG; // around the dome, not down into the trunk
+    spots.push([ccx + crx * f * Math.cos(th), ccy - cry * f * Math.sin(th)]);
+  }
+  for (const [tx, ty] of spots) {
+    const ang = Math.atan2(-ty, tx) / DEG;
+    if ((ang < -25 && ang > -155) || woodPts.some(([x, y]) => Math.hypot(x - tx, y - ty) < 110)) continue;
+    let a = null, ad = 1e9; // grow from the nearest wood that is nearer the trunk top
+    for (const p of woodPts) { const d = Math.hypot(p[0] - tx, p[1] - ty); if (p[2] >= 8 && Math.hypot(p[0], p[1]) < Math.hypot(tx, ty) * 0.75 && d < ad) { ad = d; a = p; } } // real wood, not a leaf stalk
+    if (!a) continue;
+    const [ax, ay, ah, b] = a, dx = tx - ax, dy = ty - ay, bow = (drnd() - 0.5) * 0.3;
+    const P = [[ax, ay], [ax + dx * 0.3 - dy * bow, ay + dy * 0.3 + dx * bow], [ax + dx * 0.7 + dy * bow / 2, ay + dy * 0.7 - dx * bow / 2], [tx, ty]];
+    const w0 = Math.min(Math.max(ah * 1.4, 14), 26), w1 = 5;
+    for (const t of [0.33, 0.66, 1]) { const [x, y] = bez(P, t); woodPts.push([x, y, (w0 + (w1 - w0) * t) / 2, b]); }
+    extra.push({ P, w0, w1, a: Math.atan2(-(ty - P[2][1]), tx - P[2][0]) });
+  }
   const inner = [], ends = [];
-  if (hasCanopy && buildFoliage) {
+  if (buildFoliage) {
+    extra.forEach(({ P, w0, w1, a }) => { // leaf bunches along each guide line and at its end (no twigs: no wood to hang from)
+      for (let k = 1; k <= 5; k++) {
+        const t = k / 5, [bx, by] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1, half = (w0 + (w1 - w0) * t) / 2;
+        samples.push([bx, by, half, true]);
+        for (const side of [1, -1]) {
+          if (rnd() > 0.85) continue;
+          const off = half + 10 + rnd() * 28, rx = bx - dy / len * off * side, ry = by + dx / len * off * side;
+          sprouts.push(...rosette(rx, ry, Math.atan2(dy, dx) / DEG + side * 60, 0.1, 150));
+        }
+      }
+      const [x, y] = P[3];
+      for (let r = 0; r < 4; r++) {
+        const ang = rnd() * 6.283, dist = 15 + Math.sqrt(rnd()) * 48, rx = x + Math.cos(ang) * dist, ry = y + Math.sin(ang) * dist;
+        ends.push(...rosette(rx, ry, -a / DEG));
+      }
+    });
     // fill gaps in the crown, but only within reach of a branch, hung on a twig from it (nothing floats in the air)
-    for (let gy = cy0; gy < cy1; gy += 56) for (let gx = cx0; gx < cx1; gx += 56) {
+    const step = full ? 56 : 42; // smaller families: a denser crown
+    for (let gy = cy0; gy < cy1; gy += step) for (let gx = cx0; gx < cx1; gx += step) {
       const x = gx + (rnd() - 0.5) * 55, y = gy + (rnd() - 0.5) * 55, ang = Math.atan2(-y, x) / DEG;
       if (((x - cxm) / ex) ** 2 + ((y - cym) / ey) ** 2 > 1 || Math.hypot(x, y) < 120 || (ang < -25 && ang > -155)) continue;
       let best = null, bd = 1e9;
       for (const sm of samples) { const d = Math.hypot(x - sm[0], y - sm[1]) - sm[2]; if (d < bd) { bd = d; best = sm; } }
       if (!best || bd > 75) continue;
       const a2 = Math.atan2(y - best[1], x - best[0]);
-      inner.push(twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y), ...rosette(x, y, a2 / DEG, 0.22));
+      inner.push(...(best[3] ? [] : [twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y)]), ...rosette(x, y, a2 / DEG, 0.22)); // twig only from real wood
     }
     // bright bunches at every outer branch end and named leaf, each on a twig from the branch end
     fan.forEach(n => {
