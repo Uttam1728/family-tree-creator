@@ -581,6 +581,7 @@ function openMenu(n, x, y) {
       ${targets.length ? `<label class="f">Move him under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
       ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${isLeaf ? 'checked' : ''}> 🍃 Show as a leaf (youngest generation, no sons)</label>` : ''}
       ${shaped ? '<button id="mShape" type="button" style="align-self:flex-start">↺ Undo my bending of this branch</button>' : ''}
+      ${n !== root && n.children.length ? '<button id="mSplit" type="button" style="align-self:flex-start">🌱 Make a separate tree from here</button>' : ''}
       ${n !== root ? '<button id="mDel" type="button" style="align-self:flex-start">🗑 Remove him and everyone below</button>' : ''}
     </div></details>` : ''}
     <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
@@ -609,6 +610,14 @@ function openMenu(n, x, y) {
   let moveTo = null;
   if ($('mMoveQ')) attachPicker($('mMoveQ'), $('mMoveS'), $('mMoveX'), () => targets, p => { moveTo = p; });
   if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
+  if ($('mSplit')) $('mSplit').onclick = () => { // a copy of his branch as its own tree; this tree stays as it is
+    const plain = t => ({ name: t.name, leaf: t.leaf, children: t.children.map(plain) }); // hand bends don't fit the new layout
+    let tree = plain(n);
+    for (let p = n.par; p; p = p.par) tree = { name: p.name, leaf: false, children: [tree] }; // his ancestors go up the trunk
+    tree.title = `${n.name || '?'} પરિવાર`; tree.subtitle = root.title ?? 'રાદડિયા પરિવાર';
+    closeMenu();
+    if (addLocalTree(tree)) openMyTrees(16, 65, `🌱 New tree “${tree.title}” made from his branch. The original tree is unchanged.`);
+  };
   if ($('mDel')) $('mDel').onclick = () => { // two taps, so it can't happen by accident (Undo also brings him back)
     const b = $('mDel');
     if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = `⚠️ Tap again to remove ${n.name || 'him'}${n.children.length ? ` and ${all(n).length - 1} people below` : ''}`; return; }
