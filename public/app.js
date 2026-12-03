@@ -731,7 +731,7 @@ async function backupSecrets() {
 // Adds the account's online trees that this browser doesn't have yet to My trees (without opening them). Returns how many.
 async function gotAccount(a) {
   account = a; setLoginBtn();
-  localStorage.setItem('shareSecrets', JSON.stringify({ ...a.secrets, ...secretsOf() }));
+  localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), ...a.secrets })); // account wins: a link's key may have been replaced (moved to this account)
   let added = 0;
   for (const [key, secret] of Object.entries(a.secrets)) {
     if (readTrees().trees.some(t => t.link?.key === key)) continue;
