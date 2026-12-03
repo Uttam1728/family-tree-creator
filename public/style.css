@@ -1,0 +1,143 @@
+html, body { height: 100%; }
+body { margin: 0; font-family: 'Noto Serif Gujarati', serif; background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); display: flex; flex-direction: column; }
+header { padding: 8px 16px; display: flex; gap: 8px; align-items: center; }
+header h1 { margin: 0; font-size: 20px; color: #4a2c12; }
+header small { color: #6b3e1e; flex: 1; }
+button { cursor: pointer; }
+#scroll { flex: 1; overflow: hidden; position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
+#dragcover { position: fixed; inset: 0; cursor: grabbing; display: none; z-index: 5; }
+#wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+@media (pointer: coarse) {
+  #wrap { will-change: auto; }
+  /* Let a second finger reach the tree after the first starts a drag. */
+  #dragcover { pointer-events: none; }
+}
+svg { display: block; position: relative; font-family: 'Noto Serif Gujarati', serif; }
+#folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
+#handles circle { cursor: move; }
+#svg.shaping textPath { cursor: ew-resize; }
+header button { font: 600 13px/1 system-ui, -apple-system, 'Noto Serif Gujarati', sans-serif; color: #4a2c12; background: #fffaf2;
+  border: 1px solid #d6b896; border-radius: 999px; padding: 7px 13px; box-shadow: 0 1px 2px #6b3e1e22; transition: background .15s, box-shadow .15s, transform .05s; white-space: nowrap; }
+header button:hover:not(:disabled) { background: #fff0d9; border-color: #b8895c; box-shadow: 0 2px 6px #6b3e1e33; }
+header button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
+header button:disabled { opacity: .4; cursor: default; box-shadow: none; }
+header button.on, header button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+header button.on:hover, header button.primary:hover { background: #7d4a25 !important; }
+header .seg { display: inline-flex; flex: none; }
+header .seg button { border-radius: 0; margin-left: -1px; min-width: 36px; }
+header .seg button:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
+header .seg button:last-child { border-radius: 0 999px 999px 0; }
+header .sep { width: 1px; height: 22px; background: #d6b896; flex: none; }
+svg [data-i] { cursor: pointer; }
+/* hover: branch names go warm cream, leaf names a deeper green (orange clashed with the leaves) */
+svg [data-i]:hover textPath { fill: #ffe9a8; }
+svg g[data-i][transform*="scale"]:hover .lbl { fill: #2f6f12; }
+#menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 300px; box-sizing: border-box; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
+#menu input:not([type=checkbox]) { font: inherit; padding: 5px 7px; border: 1px solid #b89a7a; border-radius: 6px; }
+#menu .tree-list { display: flex; flex-direction: column; gap: 8px; }
+#menu .tree-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 10px; border: 1px solid #dfc7aa; border-radius: 8px; }
+#menu .tree-row.current { border-color: #8a6539; background: #f7eedf; }
+#menu .tree-info { min-width: 0; overflow-wrap: anywhere; }
+#menu .tree-info b, #menu .tree-info small { display: block; }
+#menu .tree-info small { margin-top: 3px; font: 12px/1.4 system-ui, sans-serif; color: #795b3b; }
+#menu .tree-row button, #menu .tree-new { min-height: 40px; }
+#menu .tree-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+#menu .tree-error, #treeStoreStatus { color: #a43219; }
+#treeStoreStatus { font: 12px/1.4 system-ui, sans-serif; }
+#treeStoreStatus[hidden], #loginBtn[hidden] { display: none; }
+#menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+#menu .r { display: flex; gap: 6px; align-items: center; }
+#menu select { font: inherit; flex: 1; min-width: 0; padding: 4px; }
+#menu [hidden] { display: none !important; }
+#menu #mCount { width: 52px; }
+#menu #mKids { display: flex; flex-direction: column; gap: 5px; }
+#menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
+#menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
+#growCap { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; pointer-events: none; white-space: nowrap;
+  background: #fffaf2ee; border: 1px solid #d6b896; border-radius: 999px; padding: 8px 18px; font-weight: 700; color: #4a2c12; box-shadow: 0 2px 8px #0002; opacity: 0; transition: opacity .3s; }
+#growCap.on { opacity: 1; }
+#relCard { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92vw, 470px); box-sizing: border-box; z-index: 7;
+  background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 12px; box-shadow: 0 6px 18px #0003; padding: 10px 40px 10px 14px; font-size: 14px; color: #3b2410; line-height: 1.5; }
+#relCard[hidden] { display: none; }
+#meStatus[hidden], #meExit[hidden] { display: none; }
+#meBtn { background: #fff3c4 !important; border-color: #e2c36a !important; min-height: 36px; }
+#meExit { background: #6b3e1e; color: #fff; min-height: 36px; }
+button.me { margin-top: 6px; font: 600 13px system-ui; border: 1px solid #e2c36a; background: #fff3c4; color: #4a2c12; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
+@media print { .tag, .privacy, #meStatus { display: none !important; } }
+#relCard .term { color: #8a3b12; font-size: 1.1em; }
+#relCard > button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
+@media print { #relCard { display: none !important; } }
+#posterQR { display: none; }
+@media print {
+  #posterQR:not(:empty) { display: block; position: fixed; right: 6mm; top: 6mm; /* top-right: the sky is always empty there (title is top-left) */ background: #fffaf2; border: 0.3mm solid #6b3e1e; border-radius: 2.5mm; padding: 2mm; font: 600 7.5pt system-ui, sans-serif; color: #4a2c12; }
+  #posterQR a { display: flex; flex-direction: column; align-items: center; gap: 1mm; color: inherit; text-decoration: none; text-align: center; }
+  #posterQR svg { width: 22mm; height: 22mm; display: block; }
+  #posterQR b { font: 600 6.5pt/1.25 system-ui, sans-serif; color: #6b3e1e; }
+}
+@keyframes grow-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes grow-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes grow-fade { from { opacity: 0; } to { opacity: 1; } }
+#hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
+@keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
+#menu .rel { line-height: 1.5; }
+#syncStat { font: 600 11px system-ui; color: #4f7a2a; white-space: nowrap; }
+#syncStat:empty { display: none; }
+#syncStat[data-st="err"], #syncStat[data-st="changed"] { color: #b3401a; }
+#menu details summary { cursor: pointer; color: #6b3e1e; font-weight: 600; }
+#menu .more { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+#menu .pick { display: flex; gap: 4px; font-weight: 400; }
+#menu .pick input { flex: 1; min-width: 0; }
+#menu .pick button[hidden] { display: none; }
+#menu .sugg { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
+#menu .sugg button { text-align: left; border: 0; border-radius: 6px; background: #f6ecdc; padding: 6px 8px; }
+#menu .sugg button:hover { background: #f0dcbc; }
+#menu .sugg small { color: #7a5a3a; }
+#menu .rel .term { color: #8a3b12; font-size: 1.1em; }
+@media print { #growCap, #hl { display: none !important; } }
+#loader { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); color: #4a2c12; font-size: 18px; font-weight: 600; transition: opacity .4s, visibility .4s; }
+#loader small { font-size: 14px; font-weight: 400; color: #6b3e1e; }
+#loader .sprout { font-size: 56px; animation: grow 1.2s ease-in-out infinite alternate; }
+#loader.done { opacity: 0; visibility: hidden; }
+#loader.done .sprout { animation: none; }
+@keyframes grow { from { transform: scale(.85); opacity: .6; } to { transform: scale(1.05); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #loader .sprout { animation: none; } }
+@media print { #loader { display: none !important; } }
+body.view .edit, body:not(.view) .viewonly { display: none !important; }
+body.view #title, body.view header h1 { cursor: inherit !important; }
+#hint .touch { display: none; }
+@media (pointer: coarse) { #hint .mouse { display: none; } #hint .touch { display: inline; } }
+/* medium screens: the how-to line drops under the buttons instead of squeezing into a narrow column */
+@media (max-width: 1400px) {
+  header { flex-wrap: wrap; row-gap: 4px; }
+  header small { order: 99; flex: 1 1 100%; font-size: 12px; }
+  header h1 { margin-right: auto; }
+  header button { padding: 7px 10px; }
+}
+/* phone: title + how-to line, buttons wrap onto rows (no sideways scrolling); editor pinned at the top (clear of the keyboard) */
+@media (max-width: 700px) {
+  header { padding: 6px 8px; gap: 6px; flex-wrap: wrap; }
+  header h1 { font-size: 16px; white-space: nowrap; }
+  header small { flex: 1 1 100%; order: -1; font-size: 12px; line-height: 1.3; }
+  header h1 { order: -2; }
+  header .sep { display: none; }
+  header button { flex: none; padding: 6px 9px; }
+  #menu { left: 8px !important; right: 8px; top: 8px !important; width: auto; max-height: 55vh; }
+  #menu input:not([type=checkbox]) { font-size: 16px; } /* iOS zooms into inputs under 16px */
+}
+@media print {
+  @page { size: A4 landscape; margin: 8mm; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { height: auto; background: none; display: block; }
+  header, #menu, #handles { display: none !important; }
+  /* PDF: Chrome turns every texture-filled branch into its own big image (80 MB); print the bark as plain brown */
+  #svg g[fill="url(#barkp)"] { fill: #5a3418 !important; }
+  #scroll { overflow: visible !important; position: static; height: auto; }
+  #growLines { display: none !important; }
+  #svg [data-grow] { animation: none !important; opacity: 1 !important; }
+  #folc { opacity: 1 !important; transition: none !important; }
+  #wrap { position: relative !important; visibility: visible !important; will-change: auto !important; transform: none !important; margin: 0 auto;
+          width: min(100vw, calc(100vh * var(--ar))) !important; height: auto !important; aspect-ratio: var(--ar); }
+  #wrap svg, #folc { position: absolute !important; left: 0; top: 0; width: 100% !important; height: 100% !important; }
+}

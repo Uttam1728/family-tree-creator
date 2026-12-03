@@ -1,7 +1,11 @@
 name = "family-tree-creator"
-pages_build_output_dir = "dist"
+pages_build_output_dir = "public"
 compatibility_date = "2026-11-27"
 
 [[kv_namespaces]]
 binding = "SHARES"
 id = "4bfff2564ebb4f7ea9d0f45e2be1af39"
+
+# Google sign-in: OAuth Client ID from Google Cloud Console (public, not a secret). Empty = the Sign in button stays hidden.
+[vars]
+GOOGLE_CLIENT_ID = "541332340656-vc3kiplv8uvhj769v4eujjvmn4nqa9ue.apps.googleusercontent.com"

@@ -1,192 +1,3 @@
-<!doctype html>
-<html lang="gu">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Family Tree</title>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
-  html, body { height: 100%; }
-  body { margin: 0; font-family: 'Noto Serif Gujarati', serif; background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); display: flex; flex-direction: column; }
-  header { padding: 8px 16px; display: flex; gap: 8px; align-items: center; }
-  header h1 { margin: 0; font-size: 20px; color: #4a2c12; }
-  header small { color: #6b3e1e; flex: 1; }
-  button { cursor: pointer; }
-  #scroll { flex: 1; overflow: hidden; position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
-  /* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
-  #dragcover { position: fixed; inset: 0; cursor: grabbing; display: none; z-index: 5; }
-  #wrap { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
-  @media (pointer: coarse) {
-    #wrap { will-change: auto; }
-    /* Let a second finger reach the tree after the first starts a drag. */
-    #dragcover { pointer-events: none; }
-  }
-  svg { display: block; position: relative; font-family: 'Noto Serif Gujarati', serif; }
-  #folc { position: absolute; left: 0; top: 0; transition: opacity .15s; }
-  #handles circle { cursor: move; }
-  #svg.shaping textPath { cursor: ew-resize; }
-  header button { font: 600 13px/1 system-ui, -apple-system, 'Noto Serif Gujarati', sans-serif; color: #4a2c12; background: #fffaf2;
-    border: 1px solid #d6b896; border-radius: 999px; padding: 7px 13px; box-shadow: 0 1px 2px #6b3e1e22; transition: background .15s, box-shadow .15s, transform .05s; white-space: nowrap; }
-  header button:hover:not(:disabled) { background: #fff0d9; border-color: #b8895c; box-shadow: 0 2px 6px #6b3e1e33; }
-  header button:active:not(:disabled) { transform: translateY(1px); box-shadow: none; }
-  header button:disabled { opacity: .4; cursor: default; box-shadow: none; }
-  header button.on, header button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
-  header button.on:hover, header button.primary:hover { background: #7d4a25 !important; }
-  header .seg { display: inline-flex; flex: none; }
-  header .seg button { border-radius: 0; margin-left: -1px; min-width: 36px; }
-  header .seg button:first-child { border-radius: 999px 0 0 999px; margin-left: 0; }
-  header .seg button:last-child { border-radius: 0 999px 999px 0; }
-  header .sep { width: 1px; height: 22px; background: #d6b896; flex: none; }
-  svg [data-i] { cursor: pointer; }
-  /* hover: branch names go warm cream, leaf names a deeper green (orange clashed with the leaves) */
-  svg [data-i]:hover textPath { fill: #ffe9a8; }
-  svg g[data-i][transform*="scale"]:hover .lbl { fill: #2f6f12; }
-  #menu { position: fixed; display: none; flex-direction: column; gap: 8px; width: 300px; box-sizing: border-box; max-height: 80vh; overflow: auto; background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 10px; box-shadow: 0 6px 18px #0004; padding: 12px; z-index: 10; font-size: 14px; color: #3b2410; }
-  #menu input:not([type=checkbox]) { font: inherit; padding: 5px 7px; border: 1px solid #b89a7a; border-radius: 6px; }
-  #menu .tree-list { display: flex; flex-direction: column; gap: 8px; }
-  #menu .tree-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; padding: 10px; border: 1px solid #dfc7aa; border-radius: 8px; }
-  #menu .tree-row.current { border-color: #8a6539; background: #f7eedf; }
-  #menu .tree-info { min-width: 0; overflow-wrap: anywhere; }
-  #menu .tree-info b, #menu .tree-info small { display: block; }
-  #menu .tree-info small { margin-top: 3px; font: 12px/1.4 system-ui, sans-serif; color: #795b3b; }
-  #menu .tree-row button, #menu .tree-new { min-height: 40px; }
-  #menu .tree-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
-  #menu .tree-error, #treeStoreStatus { color: #a43219; }
-  #treeStoreStatus { font: 12px/1.4 system-ui, sans-serif; }
-  #treeStoreStatus[hidden] { display: none; }
-  #menu .f { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
-  #menu .r { display: flex; gap: 6px; align-items: center; }
-  #menu select { font: inherit; flex: 1; min-width: 0; padding: 4px; }
-  #menu [hidden] { display: none !important; }
-  #menu #mCount { width: 52px; }
-  #menu #mKids { display: flex; flex-direction: column; gap: 5px; }
-  #menu button { font: inherit; padding: 5px 10px; border: 1px solid #b89a7a; border-radius: 6px; background: #fff; }
-  #menu button.primary { background: #6b3e1e; color: #fff; border-color: #6b3e1e; }
-  #growCap { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 6; pointer-events: none; white-space: nowrap;
-    background: #fffaf2ee; border: 1px solid #d6b896; border-radius: 999px; padding: 8px 18px; font-weight: 700; color: #4a2c12; box-shadow: 0 2px 8px #0002; opacity: 0; transition: opacity .3s; }
-  #growCap.on { opacity: 1; }
-  #relCard { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); width: min(92vw, 470px); box-sizing: border-box; z-index: 7;
-    background: #fffaf2; border: 1px solid #6b3e1e; border-radius: 12px; box-shadow: 0 6px 18px #0003; padding: 10px 40px 10px 14px; font-size: 14px; color: #3b2410; line-height: 1.5; }
-  #relCard[hidden] { display: none; }
-  #meStatus[hidden], #meExit[hidden] { display: none; }
-  #meBtn { background: #fff3c4 !important; border-color: #e2c36a !important; min-height: 36px; }
-  #meExit { background: #6b3e1e; color: #fff; min-height: 36px; }
-  button.me { margin-top: 6px; font: 600 13px system-ui; border: 1px solid #e2c36a; background: #fff3c4; color: #4a2c12; border-radius: 999px; padding: 6px 12px; cursor: pointer; }
-  @media print { .tag, #meStatus { display: none !important; } }
-  #relCard .term { color: #8a3b12; font-size: 1.1em; }
-  #relCard > button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
-  @media print { #relCard { display: none !important; } }
-  #posterQR { display: none; }
-  @media print {
-    #posterQR:not(:empty) { display: block; position: fixed; right: 6mm; top: 6mm; /* top-right: the sky is always empty there (title is top-left) */ background: #fffaf2; border: 0.3mm solid #6b3e1e; border-radius: 2.5mm; padding: 2mm; font: 600 7.5pt system-ui, sans-serif; color: #4a2c12; }
-    #posterQR a { display: flex; flex-direction: column; align-items: center; gap: 1mm; color: inherit; text-decoration: none; text-align: center; }
-    #posterQR svg { width: 22mm; height: 22mm; display: block; }
-    #posterQR b { font: 600 6.5pt/1.25 system-ui, sans-serif; color: #6b3e1e; }
-  }
-  @keyframes grow-out { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes grow-line { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-  @keyframes grow-fade { from { opacity: 0; } to { opacity: 1; } }
-  #hl .ring { fill: none; stroke-width: 6; animation: ring 1s ease-in-out infinite alternate; }
-  @keyframes ring { from { stroke-opacity: .4; } to { stroke-opacity: 1; } }
-  #menu .rel { line-height: 1.5; }
-  #syncStat { font: 600 11px system-ui; color: #4f7a2a; white-space: nowrap; }
-  #syncStat:empty { display: none; }
-  #syncStat[data-st="err"], #syncStat[data-st="changed"] { color: #b3401a; }
-  #menu details summary { cursor: pointer; color: #6b3e1e; font-weight: 600; }
-  #menu .more { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
-  #menu .pick { display: flex; gap: 4px; font-weight: 400; }
-  #menu .pick input { flex: 1; min-width: 0; }
-  #menu .pick button[hidden] { display: none; }
-  #menu .sugg { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
-  #menu .sugg button { text-align: left; border: 0; border-radius: 6px; background: #f6ecdc; padding: 6px 8px; }
-  #menu .sugg button:hover { background: #f0dcbc; }
-  #menu .sugg small { color: #7a5a3a; }
-  #menu .rel .term { color: #8a3b12; font-size: 1.1em; }
-  @media print { #growCap, #hl { display: none !important; } }
-  #loader { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); color: #4a2c12; font-size: 18px; font-weight: 600; transition: opacity .4s, visibility .4s; }
-  #loader small { font-size: 14px; font-weight: 400; color: #6b3e1e; }
-  #loader .sprout { font-size: 56px; animation: grow 1.2s ease-in-out infinite alternate; }
-  #loader.done { opacity: 0; visibility: hidden; }
-  #loader.done .sprout { animation: none; }
-  @keyframes grow { from { transform: scale(.85); opacity: .6; } to { transform: scale(1.05); opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { #loader .sprout { animation: none; } }
-  @media print { #loader { display: none !important; } }
-  body.view .edit, body:not(.view) .viewonly { display: none !important; }
-  body.view #title, body.view header h1 { cursor: inherit !important; }
-  #hint .touch { display: none; }
-  @media (pointer: coarse) { #hint .mouse { display: none; } #hint .touch { display: inline; } }
-  /* medium screens: the how-to line drops under the buttons instead of squeezing into a narrow column */
-  @media (max-width: 1400px) {
-    header { flex-wrap: wrap; row-gap: 4px; }
-    header small { order: 99; flex: 1 1 100%; font-size: 12px; }
-    header h1 { margin-right: auto; }
-    header button { padding: 7px 10px; }
-  }
-  /* phone: title + how-to line, buttons wrap onto rows (no sideways scrolling); editor pinned at the top (clear of the keyboard) */
-  @media (max-width: 700px) {
-    header { padding: 6px 8px; gap: 6px; flex-wrap: wrap; }
-    header h1 { font-size: 16px; white-space: nowrap; }
-    header small { flex: 1 1 100%; order: -1; font-size: 12px; line-height: 1.3; }
-    header h1 { order: -2; }
-    header .sep { display: none; }
-    header button { flex: none; padding: 6px 9px; }
-    #menu { left: 8px !important; right: 8px; top: 8px !important; width: auto; max-height: 55vh; }
-    #menu input:not([type=checkbox]) { font-size: 16px; } /* iOS zooms into inputs under 16px */
-  }
-  @media print {
-    @page { size: A4 landscape; margin: 8mm; }
-    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    html, body { height: auto; background: none; display: block; }
-    header, #menu, #handles { display: none !important; }
-    /* PDF: Chrome turns every texture-filled branch into its own big image (80 MB); print the bark as plain brown */
-    #svg g[fill="url(#barkp)"] { fill: #5a3418 !important; }
-    #scroll { overflow: visible !important; position: static; height: auto; }
-    #growLines { display: none !important; }
-    #svg [data-grow] { animation: none !important; opacity: 1 !important; }
-    #folc { opacity: 1 !important; transition: none !important; }
-    #wrap { position: relative !important; visibility: visible !important; will-change: auto !important; transform: none !important; margin: 0 auto;
-            width: min(100vw, calc(100vh * var(--ar))) !important; height: auto !important; aspect-ratio: var(--ar); }
-    #wrap svg, #folc { position: absolute !important; left: 0; top: 0; width: 100% !important; height: 100% !important; }
-  }
-</style>
-</head>
-<body>
-<header>
-  <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
-  <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
-  <small id="viewHint" class="viewonly">👁 Read-only copy · tap two people to see how they're related, or find yourself</small>
-  <small id="meStatus" hidden>👤 Viewing as <b id="meName"></b></small>
-  <button class="viewonly" onclick="sendTree()" title="Send this family tree on WhatsApp">📤 Share</button>
-  <button id="meBtn" onclick="openFindMe(event.clientX, event.clientY + 20); event.stopPropagation()" title="Pick yourself to see what you call everyone">👤 Find yourself</button>
-  <button id="meExit" onclick="setMe(null)" hidden aria-label="Back to normal view" title="Back to normal view">← Back</button>
-  <button id="treesBtn" class="edit" onclick="openMyTrees(event.clientX, event.clientY + 20); event.stopPropagation()" title="Open your saved family trees">🌳 My trees</button>
-  <small id="treeStoreStatus" class="edit" role="status" hidden></small>
-  <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
-  <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
-  <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
-  <button id="redoBtn" class="edit" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
-  <span class="sep edit"></span>
-  <button class="edit" onclick="openNewTree(event.clientX, event.clientY + 20); event.stopPropagation()" title="Start another family tree">+ New tree</button>
-  <button class="edit" onclick="startOver(sample())" title="Load a small sample family tree">Sample tree</button>
-  <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button><span id="syncStat" class="edit"></span>
-  <span class="sep"></span>
-  <button onclick="openFind(event.clientX, event.clientY + 20); event.stopPropagation()" title="Find a person, or see how two people are related">🔍 Find</button>
-  <button onclick="grow()" title="Watch the tree grow, generation by generation">▶ Grow</button>
-  <span class="seg"><button onclick="zoomBy(1/1.25)" title="Zoom out">−</button><button onclick="fit()" title="Fit the whole tree on screen">Fit</button><button onclick="zoomBy(1.25)" title="Zoom in">+</button></span>
-  <button class="primary" onclick="openPrint(event.clientX - 280, event.clientY + 20); event.stopPropagation()" title="Print or save as PDF, any paper size, with a QR code">🖨 Print / PDF</button>
-</header>
-<div id="scroll"><div id="wrap"><canvas id="folc"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
-<div id="loader"><div class="sprout">🌳</div><div>Loading family tree…</div><small>પરિવાર વૃક્ષ લોડ થાય છે…</small></div>
-<div id="menu"></div>
-<div id="growCap"></div>
-<div id="posterQR"></div>
-<style id="pageSize"></style>
-<div id="relCard" hidden><div></div><button type="button" title="Clear" onclick="clearRel()">✕</button></div>
-<div id="dragcover"></div>
-
-<script>
 // Fan geometry: branches spread from the trunk top, from A0° (left, a bit below horizon) over the top to A1° (right).
 const R0 = 200, RING = 110, LEAF_S = 1.2, LEAF = 92 * LEAF_S, A0 = 200, A1 = -20, DEG = Math.PI / 180;
 const fresh = () => ({ name: '', leaf: false, children: [] });
@@ -656,7 +467,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
      + (subtitle ? `<text x="${minX + 54}" y="${minY + 140}" font-size="32" font-style="italic" fill="#6b4a22" stroke="#fffaf0" stroke-width="4" paint-order="stroke" letter-spacing="2">${esc(subtitle)}</text>` : '')
      + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
   // credit under the ground: part of the picture, so it shows on screen, shared links and Print/PDF alike
-  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a></text>`; // clickable on screen and in the PDF
+  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a><a class="privacy" href="/privacy" target="_blank"><tspan> · Privacy</tspan></a></text>`; // clickable on screen and in the PDF; Privacy is screen-only
   s += '<g id="handles"></g></g>';
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -790,7 +601,7 @@ async function snapshot() {
   if (fol.width) g.drawImage(fol, x, y, w, h);
   const copy = svg.cloneNode(true);
   copy.querySelector('#hl')?.replaceChildren(); copy.querySelector('#handles')?.replaceChildren();
-  copy.querySelectorAll('.tag').forEach(t => t.remove()); // personal "view as me" tags stay off the shared picture
+  copy.querySelectorAll('.tag, .privacy').forEach(t => t.remove()); // personal "view as me" tags (and the Privacy link) stay off the shared picture
   copy.setAttribute('font-family', "'Noto Serif Gujarati', 'Noto Sans Gujarati', 'Gujarati Sangam MN', Shruti, serif");
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); g.drawImage(img, x, y, w, h); }
@@ -814,6 +625,7 @@ async function pushShare(key, secret, opts = {}) {
   const res = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(res.error || 'Could not save the link'), { status: r.status });
   localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), [res.key]: secret }));
+  backupSecrets();
   const link = { key: res.key, saved: tree, base: res.savedAt };
   const catalog = readTrees(), item = catalog.trees.find(t => t.id === ctx.id);
   const validLink = item && (!item.link?.key || item.link.key === linkBefore.key || item.link.key === res.key)
@@ -895,6 +707,83 @@ async function checkLatest() {
     }
   } catch { /* Local edits stay available offline. */ }
   if (sameTree(ctx)) scheduleSync(1000);
+}
+// ---- Google sign-in (optional, functions/api/me.js): the account keeps your links' secrets, so signing in on
+// another device adds your online trees to My trees there, and they keep saving to the same links.
+let account = null, googleClientId = null, gsiLoading = null;
+const allSecrets = () => { // includes the old single 'shareSecret' for links made before per-link secrets
+  const s = secretsOf();
+  for (const t of readTrees().trees) { const k = t.link?.key, v = k && secretOf(k); if (v) s[k] = v; }
+  return s;
+};
+function setLoginBtn() {
+  const b = document.getElementById('loginBtn');
+  b.hidden = !account && !googleClientId;
+  b.textContent = account ? '👤 ' + (account.name.split(' ')[0] || 'Account') : 'Sign in';
+}
+async function backupSecrets() {
+  if (!account) return;
+  const s = allSecrets();
+  if (Object.entries(s).every(([k, v]) => account.secrets[k] === v)) return;
+  const r = await fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secrets: s }) }).catch(() => null);
+  if (r?.ok) account = await r.json();
+}
+// Adds the account's online trees that this browser doesn't have yet to My trees (without opening them). Returns how many.
+async function gotAccount(a) {
+  account = a; setLoginBtn();
+  localStorage.setItem('shareSecrets', JSON.stringify({ ...a.secrets, ...secretsOf() }));
+  let added = 0;
+  for (const [key, secret] of Object.entries(a.secrets)) {
+    if (readTrees().trees.some(t => t.link?.key === key)) continue;
+    const r = await fetch('/api/share/' + key, { headers: { 'x-edit-secret': secret }, cache: 'no-store' }).catch(() => null);
+    if (!r?.ok || r.headers.get('x-owner') !== '1') continue; // link deleted since
+    const tree = clean(await r.json()), catalog = readTrees();
+    if (catalog.trees.some(t => t.link?.key === key)) continue;
+    catalog.trees.push({ id: newTreeId(), tree: JSON.stringify(tree), updatedAt: Date.now(),
+      link: { key, saved: JSON.stringify(tree), base: r.headers.get('x-saved-at') || 0 } });
+    try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); added++; } catch { treeStorageError(); break; }
+  }
+  backupSecrets();
+  return added;
+}
+const loadGsi = () => gsiLoading ||= new Promise((resolve, reject) => {
+  const sc = document.createElement('script');
+  sc.src = 'https://accounts.google.com/gsi/client';
+  sc.onload = () => { google.accounts.id.initialize({ client_id: googleClientId, callback: signedIn }); resolve(); };
+  sc.onerror = () => { gsiLoading = null; sc.remove(); reject(); };
+  document.head.append(sc);
+});
+async function signedIn({ credential }) {
+  const err = t => { const e = document.getElementById('gErr'); if (e) e.textContent = t; };
+  err('Signing in…');
+  const r = await fetch('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }).catch(() => null);
+  if (!r?.ok) return err('Sign-in failed. Please try again.');
+  const added = await gotAccount(await r.json());
+  openMyTrees(16, 65, added ? `Signed in. ${added} tree${added === 1 ? '' : 's'} from your account added below.` : 'Signed in. Your online trees are kept in your Google account.');
+}
+function openAccount(x, y) {
+  if (viewKey) return;
+  if (account) {
+    const n = Object.keys(account.secrets).length;
+    menu.innerHTML = '<div class="r"><b style="flex:1">👤 ' + esc(account.name) + '</b><button id="mClose" aria-label="Close">✕</button></div>'
+      + '<small>' + esc(account.email) + '</small>'
+      + '<small>' + n + ' online tree' + (n === 1 ? ' is' : 's are') + ' kept in this account. Sign in on another phone or computer to edit them there.</small>'
+      + '<div class="r end"><button id="logout">Sign out</button></div>';
+    menu.querySelector('#logout').onclick = async () => {
+      await fetch('/api/me', { method: 'DELETE' }).catch(() => {});
+      window.google?.accounts.id.disableAutoSelect();
+      account = null; setLoginBtn(); closeMenu();
+    };
+  } else {
+    menu.innerHTML = '<div class="r"><b style="flex:1">Sign in</b><button id="mClose" aria-label="Close">✕</button></div>'
+      + '<small>Sign in with Google to open your online (shared) trees on any device. Trees on this browser stay here too.</small>'
+      + '<div id="gBtn" style="min-height:44px"></div><small id="gErr" role="status"></small>'
+      + '<small>We only get your name, email and photo. <a href="/privacy" target="_blank">Privacy policy</a></small>';
+    loadGsi().then(() => { const b = document.getElementById('gBtn'); if (b) google.accounts.id.renderButton(b, { theme: 'outline', size: 'large', text: 'signin_with' }); },
+      () => { const e = document.getElementById('gErr'); if (e) e.textContent = 'Could not load Google sign-in (no internet?).'; });
+  }
+  menu.querySelector('#mClose').onclick = closeMenu;
+  showMenu(x, y);
 }
 function treeStorageError() {
   const status = document.getElementById('treeStoreStatus');
@@ -1696,7 +1585,7 @@ async function printImage() {
   const copy = svg.cloneNode(true);
   copy.querySelector('#growLines')?.remove();
   copy.querySelector('#hl')?.replaceChildren(); copy.querySelector('#handles')?.replaceChildren();
-  copy.querySelectorAll('.tag').forEach(t => t.remove());
+  copy.querySelectorAll('.tag, .privacy').forEach(t => t.remove());
   copy.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
   copy.querySelectorAll('g[fill="url(#barkp)"]').forEach(e => e.setAttribute('fill', '#5a3418'));
   [...copy.querySelectorAll('text')].filter(t => t.querySelector('a')).forEach(t => t.remove()); // real credit links sit over the picture
@@ -1854,9 +1743,14 @@ const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-se
       root = tree; activeLink = link; update();
     } else if (!addLocalTree(tree, link)) return false;
     localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), [editKey]: editSecret }));
+    backupSecrets();
     history.replaceState(null, '', '/e/' + editKey); // shows which tree you're editing; the secret stays out of the address bar
     return true;
   }, () => { history.replaceState(null, '', '/'); return false; })
+if (!viewKey) fetch('/api/me', { cache: 'no-store' }).then(async r => {
+  const a = await r.json();
+  if (r.ok) gotAccount(a); else { googleClientId = a.clientId; setLoginBtn(); }
+}).catch(() => {});
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
   if (!viewKey && !editKey && activeLink.key) checkLatest();
@@ -1866,6 +1760,3 @@ Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   document.getElementById('mClose').onclick = closeMenu;
   showMenu(innerWidth / 2 - 135, 70);
 });
-</script>
-</body>
-</html>

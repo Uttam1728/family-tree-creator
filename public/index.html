@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Family Tree</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1 onclick="openTitle(event.clientX, event.clientY + 20); event.stopPropagation()" style="cursor:pointer" title="Edit the family title">🌳 Family Tree</h1>
+  <small id="hint" class="edit"><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
+  <small id="viewHint" class="viewonly">👁 Read-only copy · tap two people to see how they're related, or find yourself</small>
+  <small id="meStatus" hidden>👤 Viewing as <b id="meName"></b></small>
+  <button class="viewonly" onclick="sendTree()" title="Send this family tree on WhatsApp">📤 Share</button>
+  <button id="meBtn" onclick="openFindMe(event.clientX, event.clientY + 20); event.stopPropagation()" title="Pick yourself to see what you call everyone">👤 Find yourself</button>
+  <button id="meExit" onclick="setMe(null)" hidden aria-label="Back to normal view" title="Back to normal view">← Back</button>
+  <button id="treesBtn" class="edit" onclick="openMyTrees(event.clientX, event.clientY + 20); event.stopPropagation()" title="Open your saved family trees">🌳 My trees</button>
+  <small id="treeStoreStatus" class="edit" role="status" hidden></small>
+  <button id="loginBtn" class="edit" hidden onclick="openAccount(event.clientX, event.clientY + 20); event.stopPropagation()" title="Sign in with Google to open your trees on any device">Sign in</button>
+  <button id="shapeBtn" class="edit" onclick="toggleShape()" title="Move and bend branches by hand">✋ Shape</button>
+  <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ Reset shapes</button>
+  <button id="undoBtn" class="edit" onclick="undo()" title="Undo (Ctrl/⌘+Z)" disabled>↶ Undo</button>
+  <button id="redoBtn" class="edit" onclick="redo()" title="Redo (Ctrl/⌘+Shift+Z)" disabled>↷ Redo</button>
+  <span class="sep edit"></span>
+  <button class="edit" onclick="openNewTree(event.clientX, event.clientY + 20); event.stopPropagation()" title="Start another family tree">+ New tree</button>
+  <button class="edit" onclick="startOver(sample())" title="Load a small sample family tree">Sample tree</button>
+  <button class="edit" onclick="openShare(event.clientX, event.clientY + 20); event.stopPropagation()" title="Get a short read-only link to send to family">🔗 Share</button><span id="syncStat" class="edit"></span>
+  <span class="sep"></span>
+  <button onclick="openFind(event.clientX, event.clientY + 20); event.stopPropagation()" title="Find a person, or see how two people are related">🔍 Find</button>
+  <button onclick="grow()" title="Watch the tree grow, generation by generation">▶ Grow</button>
+  <span class="seg"><button onclick="zoomBy(1/1.25)" title="Zoom out">−</button><button onclick="fit()" title="Fit the whole tree on screen">Fit</button><button onclick="zoomBy(1.25)" title="Zoom in">+</button></span>
+  <button class="primary" onclick="openPrint(event.clientX - 280, event.clientY + 20); event.stopPropagation()" title="Print or save as PDF, any paper size, with a QR code">🖨 Print / PDF</button>
+</header>
+<div id="scroll"><div id="wrap"><canvas id="folc"></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+<div id="loader"><div class="sprout">🌳</div><div>Loading family tree…</div><small>પરિવાર વૃક્ષ લોડ થાય છે…</small></div>
+<div id="menu"></div>
+<div id="growCap"></div>
+<div id="posterQR"></div>
+<style id="pageSize"></style>
+<div id="relCard" hidden><div></div><button type="button" title="Clear" onclick="clearRel()">✕</button></div>
+<div id="dragcover"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
