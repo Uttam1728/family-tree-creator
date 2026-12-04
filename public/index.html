@@ -156,7 +156,6 @@
   .has-trees .aboutT { display: block; width: 100%; margin: 26px 0 0; padding: 14px; border: 0; border-top: 1px solid var(--line); background: none;
     font: 700 15px system-ui, sans-serif; color: var(--green); cursor: pointer; }
   .has-trees .aboutT::after { content: ' ⌃'; } .has-trees .aboutT[aria-expanded="false"]::after { content: ' ⌄'; }
-  @media (min-width: 1240px) { .cwrap { grid-template-columns: 1.35fr 1fr; align-items: start; } }
 
   /* desktop: live demo sidebar */
   .live { display: none; }
@@ -398,7 +397,7 @@ function treeEntries(account) {
   return [...out.values()].sort((a, b) => b.at - a.at);
 }
 function renderTrees(account) {
-  const all = treeEntries(account), [last] = all; // the big card repeats in its list below, so each list is complete
+  const all = treeEntries(account), last = all[0];
   document.body.classList.toggle('has-trees', !!last);
   // with trees: the welcome (growing tree + heading) opens the "learn more" part, right after your lists
   const hero = document.querySelector('.hero'); if (last) $('about').prepend(hero); else $('aboutT').before(hero);
@@ -409,10 +408,8 @@ function renderTrees(account) {
   const st = e => `<i class="st"${e.key && e.s === undefined ? ` data-k="${esc(e.key)}"` : ''}>${esc(e.s || (e.key && e.s !== undefined ? '🔗 ' + e.key : ''))}</i>`; // subtitle, else the link name (old seen entries: filled in below)
   const row = e => `<a class="r" ${go(e)}>${pic(e)}<span><b>${esc(e.t)}</b>${st(e)}<small>${tag(e)} ${esc(e.sub)}</small></span><span class="go">›</span></a>`;
   const group = (title, items, extra = '') => items.length || extra ? `<h2>${title}</h2><div class="tlist">${items.map(row).join('')}${extra}</div>` : '';
-  $('lists').innerHTML = `<div class="cwrap">
-    <a class="last" ${go(last)}>${pic(last)}<span class="in"><span class="k">છેલ્લે ખોલેલું · ${tag(last)}</span><b>${esc(last.t)}</b>${st(last)}<span class="muted">${esc(last.sub)}</span><span class="btn primary">🌳 ખોલો</span></span></a>
-    <div>${group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>')}
-      ${group('👁 મેં જોયેલાં વૃક્ષો', all.filter(e => !e.id))}</div></div>`;
+  $('lists').innerHTML = group('👁 મેં જોયેલાં વૃક્ષો', all.filter(e => !e.id))
+    + group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>');
   // seen trees from before subtitles were remembered: read it from the link once
   $('lists').querySelectorAll('.st[data-k]').forEach(async el => {
     const k = el.dataset.k, t = await fetch('/api/share/' + k).then(r => r.ok ? r.json() : null).catch(() => null);
