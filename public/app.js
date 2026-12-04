@@ -92,7 +92,29 @@ const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f1
 // Keep family names as SVG text so phone backgrounds can use a smaller bitmap.
 let folToken = 0, live = false, liveKeep = new Set(), prevO = null, shaping = false;
 let treeReady = false;
-const painted = () => { if (treeReady) document.getElementById('loader').classList.add('done'); };
+let thumbT = 0;
+const painted = () => {
+  if (!treeReady) return;
+  document.getElementById('loader').classList.add('done');
+  if (viewKey) return;
+  try { const o = readStored('treeOpened', {}); o[currentTreeId] = Date.now(); localStorage.setItem('treeOpened', JSON.stringify(o)); } catch {} // homepage "last opened"
+  clearTimeout(thumbT); thumbT = setTimeout(saveThumb, 600); // editor: refresh this tree's homepage picture
+};
+// A small picture of each of your trees (localStorage treeThumbs {treeId: jpeg}), shown on the homepage list — also for
+// trees never shared as a link, which have no picture on the server.
+// 🏠: save this tree's picture first (max ~1.5 s), so the homepage shows it.
+async function goHome() { if (!viewKey && treeReady) await Promise.race([saveThumb(), new Promise(r => setTimeout(r, 1500))]); location.href = '/'; }
+async function saveThumb() {
+  if (growing || document.hidden) return;
+  try {
+    const id = currentTreeId, img = new Image(); img.src = await snapshot(); await img.decode();
+    const c = document.createElement('canvas'); c.width = 480; c.height = 252; c.getContext('2d').drawImage(img, 0, 0, 480, 252);
+    const keep = new Set(readTrees().trees.map(t => t.id));
+    const thumbs = Object.fromEntries(Object.entries(readStored('treeThumbs', {})).filter(([k]) => keep.has(k) || k === id));
+    thumbs[id] = c.toDataURL('image/jpeg', 0.72);
+    localStorage.setItem('treeThumbs', JSON.stringify(thumbs));
+  } catch {} // ponytail: no space left = no picture; the homepage falls back to the link's picture or 🌳
+}
 setTimeout(() => { treeReady = true; painted(); }, 10000);
 let lastFol = null, foliageCache = null, folPaint = null;
 const mangoOutline = new Path2D('M0 0 C8 -6 22 -7 34 0 C22 5 8 5 0 0Z');
@@ -880,7 +902,7 @@ async function gotAccount(a) {
     if (!r?.ok || r.headers.get('x-owner') !== '1') continue; // link deleted since
     const tree = clean(await r.json()), catalog = readTrees();
     if (catalog.trees.some(t => t.link?.key === key)) continue;
-    catalog.trees.push({ id: newTreeId(), tree: JSON.stringify(tree), updatedAt: Date.now(),
+    catalog.trees.push({ id: newTreeId(), tree: JSON.stringify(tree), updatedAt: +r.headers.get('x-saved-at') || 0, // its real last save, not 'just now'
       link: { key, saved: JSON.stringify(tree), base: r.headers.get('x-saved-at') || 0 } });
     try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); added++; } catch { treeStorageError(); break; }
   }
@@ -1911,6 +1933,7 @@ fetch('/api/me', { cache: 'no-store' }).then(async r => {
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
   if (embed && viewKey) setTimeout(grow, 700); // homepage demo: show it growing once
+  if (!viewKey && !editKey && new URLSearchParams(location.search).has('new')) { history.replaceState(null, '', '/create'); openNewTree(...menuAt()); } // homepage "+ new tree"
   if (!localStorage.getItem('coachSeen')) { // one-time hint for first-time visitors; gone after the first tap on the tree
     const c = document.getElementById('coach');
     c.innerHTML = viewKey ? '👆 બે નામ પર ટૅપ કરો<small>જુઓ કે એ બંને એકબીજાના શું થાય</small>' : '👆 કોઈ નામ પર ટૅપ કરો<small>નામ બદલો કે દીકરો ઉમેરો</small>';

@@ -106,10 +106,6 @@
   .row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #f0e4d2; }
   .row:first-child { border-top: 0; } .row div { flex: 1; min-width: 0; } .row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row small { color: var(--soft); font-family: system-ui, sans-serif; } .row .btn { padding: 8px 16px; font-size: 14px; }
-  #lists:empty { display: none; }
-  #lists { padding: 18px 0 8px; } #lists h2 { font-size: 20px; margin: 0 0 10px; text-align: left; } #lists .list + h2 { margin-top: 20px; }
-  #lists .row { padding: 14px 16px; } #lists .row b { font-size: 18px; } #lists .row .btn { background: var(--brown); border-color: var(--brown); color: #fff; padding: 10px 20px; font-size: 15px; }
-  #lists ~ .hero { padding-top: 10px; }
 
   .final { text-align: center; background: linear-gradient(135deg, #2f6b1f, #4c8a2c); color: #fff; border-radius: 26px; padding: 36px 20px; margin: 20px 0 10px; }
   .final h2 { color: #fff; } .final p { margin: 0 0 20px; opacity: .9; }
@@ -130,6 +126,33 @@
   #gBtn { display: flex; justify-content: center; min-height: 44px; }
   #gErr { display: block; font: 13px system-ui, sans-serif; color: #a33; min-height: 18px; margin-top: 8px; }
   @media (min-width: 761px) { .sheet { align-items: center; } .sheet .panel { border-radius: 24px; } }
+
+  /* When you already have trees (option C): last-opened tree big, the others listed, the intro below under "learn more" */
+  .has-trees .hero, .has-trees .dock { display: none !important; }
+  #lists:empty { display: none; }
+  #lists { padding: 10px 0 6px; }
+  .cwrap { display: grid; gap: 18px; }
+  .last { display: block; background: var(--paper); border: 1px solid var(--line); border-radius: 24px; overflow: hidden; box-shadow: 0 10px 28px #4a2c121c; color: inherit; text-decoration: none; }
+  .last img, .last .ph { width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; display: block; background: #e3f1fb; }
+  .last .in { display: block; padding: 14px 16px 16px; } .last .k { font: 700 12px system-ui, sans-serif; letter-spacing: .05em; color: var(--green); }
+  .last b { display: block; font-size: 24px; line-height: 1.3; } .last .muted { font: 13px system-ui, sans-serif; color: var(--soft); }
+  .last .btn { width: 100%; margin-top: 12px; }
+  .tag { display: inline-block; font: 700 11px system-ui, sans-serif; padding: 1px 7px; border-radius: 999px; letter-spacing: 0; }
+  .tag.mine { background: #e8f5dc; color: #2f6b1f; } .tag.view { background: #eef3f8; color: #4b6478; }
+  #lists h2 { font-size: 20px; text-align: left; margin: 0 0 10px; } #lists .tlist + h2 { margin-top: 20px; }
+  .tlist { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .tlist .r { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid #f0e4d2; color: inherit; text-decoration: none; }
+  .tlist .r:first-child { border-top: 0; } .tlist .r:active, .tlist .r:hover { background: #f8f1e4; }
+  .tlist img, .tlist .ph { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; flex: none; background: #e3f1fb; }
+  .ph { display: grid !important; place-items: center; font-size: 28px; }
+  .tlist .r > span:nth-child(2) { flex: 1; min-width: 0; } .tlist b { display: block; } .tlist small { font: 12.5px system-ui, sans-serif; color: var(--soft); }
+  .tlist .go { color: var(--brown); font: 700 22px system-ui; }
+  .tlist .dash { background: none; border: 2px dashed #c9ad8c; color: var(--brown); font: 400 26px system-ui; }
+  .aboutT { display: none; }
+  .has-trees .aboutT { display: block; width: 100%; margin: 26px 0 0; padding: 14px; border: 0; border-top: 1px solid var(--line); background: none;
+    font: 700 15px system-ui, sans-serif; color: var(--green); cursor: pointer; }
+  .has-trees .aboutT::after { content: ' ⌃'; } .has-trees .aboutT[aria-expanded="false"]::after { content: ' ⌄'; }
+  @media (min-width: 1240px) { .cwrap { grid-template-columns: 1.35fr 1fr; align-items: start; } }
 
   /* desktop: live demo sidebar */
   .live { display: none; }
@@ -189,7 +212,8 @@
     </div>
   </section>
 
-
+  <button class="aboutT" id="aboutT" type="button" aria-expanded="true" aria-controls="about">🌳 <span>આ ઍપ વિશે વધુ જાણો</span></button>
+  <div id="about">
   <section class="block">
     <h2 class="reveal">બનાવવું સાવ સહેલું</h2>
     <p class="sub reveal">ફોનમાં જ, થોડી મિનિટમાં.</p>
@@ -252,6 +276,7 @@
     <p>આજે જ શરૂ કરો. દાદાના નામથી પહેલી ડાળી ઊગશે.</p>
     <a class="btn primary cta" href="/create">🌱 પરિવારનું વૃક્ષ બનાવો</a>
   </section>
+  </div>
   <footer><a href="/privacy">ગોપનીયતા (Privacy)</a> · બનાવનાર <a href="https://www.linkedin.com/in/ushank-radadiya/">Ushank Radadiya</a></footer>
 </main>
 
@@ -280,9 +305,7 @@ sessionStorage.setItem('appHome', '1'); // installed app: launches land here; tr
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-const list = (title, rows) => rows.length ? '<h2>' + title + '</h2><div class="list">' + rows.join('') + '</div>' : '';
-const row = (name, sub, href, label, attr = '') => '<div class="row"><div><b>' + esc(name) + '</b><small>' + esc(sub) + '</small></div><a class="btn" href="' + href + '"' + attr + '>' + label + '</a></div>';
-let clientId = null, gsi = null, mineHTML = '', seenHTML = '';
+let clientId = null, gsi = null;
 
 // "Who is who" demo on the sample family (you are વેદ; વેદ's father is આરવ, his elder brother is નિરવ).
 const REL = { 'આરવ': 'પિતા', 'નિરવ': 'મોટા બાપા', 'કૃશ': 'મોટા ભાઈ', 'મહેશભાઈ': 'દાદા', 'સુરેશભાઈ': 'દાદા', 'રમેશભાઈ': 'પરદાદા' };
@@ -294,9 +317,9 @@ $('chips').onclick = e => {
   const n = c.textContent, ring = $('ring');
   ring.hidden = false; ring.style.left = POS[n][0] + '%'; ring.style.top = POS[n][1] + '%';
   $('answer').innerHTML = '<span class="bubble">' + n + ', તમારા <b>' + REL[n] + '</b> થાય</span>';
-  window.pop?.($('answer').firstChild); window.pop?.(ring);
-  focusPair(POS['_me'], POS[n]);
+  if (e.isTrusted) { window.pop?.($('answer').firstChild); window.pop?.(ring); focusPair(POS['_me'], POS[n]); }
 };
+$('chips').children[1].click(); // start with નિરવ chosen, so it's clear what tapping a name does
 
 // Pinch / drag / double-tap zoom on the demo tree (one finger scrolls the page until you zoom in).
 const dbox = $('dtree'), dz = $('dzoom');
@@ -352,29 +375,50 @@ dbox.addEventListener('wheel', e => { if (!e.ctrlKey) return; e.preventDefault()
 $('dreset').onclick = () => { Z = 1; ZX = ZY = 0; zset(true); };
 addEventListener('resize', () => zset(false));
 
-function showSeen(account) {
-  const seen = stored('seenTrees', {});
+// The homepage for people who already have trees: last-opened tree big, the others below, newest first.
+// Signed in: your own trees (this browser's My trees) open in the editor; read links you've seen open read-only.
+const day = at => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+  return d <= 0 ? 'આજે' : d === 1 ? 'ગઈકાલે' : d < 7 ? d + ' દિવસ પહેલાં' : new Date(at).toLocaleDateString('gu-IN'); };
+function treeEntries(account) {
+  const out = new Map(), seen = stored('seenTrees', {});
   for (const [k, v] of Object.entries(account?.seen || {})) if (!(seen[k]?.at >= v.at)) seen[k] = v;
-  seenHTML = list('👁 મેં જોયેલાં વૃક્ષો', Object.entries(seen).sort((a, b) => b[1].at - a[1].at)
-    .map(([k, v]) => row(v.t, 'છેલ્લે જોયું: ' + new Date(v.at).toLocaleDateString('gu-IN'), '/s/' + k, 'ખોલો')));
-  $('lists').innerHTML = mineHTML + seenHTML; // your trees first, before everything else on the page
+  for (const [k, v] of Object.entries(seen)) out.set(k, { t: v.t, sub: 'છેલ્લે જોયું: ' + day(v.at), at: v.at, img: '/api/share/' + k + '/image.jpg', href: '/s/' + k });
+  const thumbs = stored('treeThumbs', {}), opened = stored('treeOpened', {});
+  if (account) for (const t of stored('familyTrees', {}).trees || []) {
+    let tree = {}; try { tree = JSON.parse(t.tree); } catch {}
+    let n = 0, g = 0; (function w(x, d) { n++; g = Math.max(g, d); (x.children || []).forEach(c => w(c, d + 1)); })(tree, 1);
+    const k = t.link?.key, at = Math.max(t.updatedAt || 0, opened[t.id] || 0, out.get(k)?.at || 0);
+    out.set(k || t.id, { t: (tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', sub: n + ' સભ્યો · ' + g + ' પેઢી · ' + day(at),
+      at, img: thumbs[t.id] || (k ? '/api/share/' + k + '/image.jpg' : ''), href: '/create', id: t.id });
+  }
+  return [...out.values()].sort((a, b) => b.at - a.at);
 }
+function renderTrees(account) {
+  const all = treeEntries(account), [last] = all; // the big card repeats in its list below, so each list is complete
+  document.body.classList.toggle('has-trees', !!last);
+  if (!last) { $('lists').innerHTML = ''; return; }
+  const pic = e => e.img ? `<img src="${e.img}" alt="" loading="lazy">` : '<span class="ph">🌳</span>';
+  const go = e => `href="${e.href}"${e.id ? ` data-id="${esc(e.id)}"` : ''}`;
+  const tag = e => e.id ? '<span class="tag mine">✏️ મારું</span>' : '<span class="tag view">👁 જોવા માટે</span>';
+  const row = e => `<a class="r" ${go(e)}>${pic(e)}<span><b>${esc(e.t)}</b><small>${tag(e)} ${esc(e.sub)}</small></span><span class="go">›</span></a>`;
+  const group = (title, items, extra = '') => items.length || extra ? `<h2>${title}</h2><div class="tlist">${items.map(row).join('')}${extra}</div>` : '';
+  $('lists').innerHTML = `<div class="cwrap">
+    <a class="last" ${go(last)}>${pic(last)}<span class="in"><span class="k">છેલ્લે ખોલેલું · ${tag(last)}</span><b>${esc(last.t)}</b><span class="muted">${esc(last.sub)}</span><span class="btn primary">🌳 ખોલો</span></span></a>
+    <div>${group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>')}
+      ${group('👁 મેં જોયેલાં વૃક્ષો', all.filter(e => !e.id))}</div></div>`;
+  $('lists').querySelectorAll('img').forEach(i => i.onerror = () => i.replaceWith(Object.assign(document.createElement('span'), { className: 'ph', textContent: '🌳' })));
+}
+$('lists').onclick = e => { // opening one of your trees: make it the active tree, then /create opens it
+  const id = e.target.closest('[data-id]')?.dataset.id; if (!id) return;
+  const c = stored('familyTrees', null); if (c) { c.active = id; localStorage.setItem('familyTrees', JSON.stringify(c)); }
+};
+$('aboutT').onclick = () => { const open = $('about').hidden; $('about').hidden = !open; $('aboutT').setAttribute('aria-expanded', open); };
 function signedInView(a) {
   document.querySelectorAll('.cta').forEach(b => b.textContent = '🌱 મારું વૃક્ષ ખોલો');
   $('me').hidden = false;
   $('me').innerHTML = (a.picture ? '<img src="' + esc(a.picture) + '" alt="" referrerpolicy="no-referrer">' : '') + '<span>' + esc(a.name.split(' ')[0]) + '</span> · <button id="out1">સાઇન આઉટ</button>';
   $('out1').onclick = async () => { await fetch('/api/me', { method: 'DELETE' }).catch(() => {}); location.reload(); };
-  // My trees on this browser: "Open" makes it the active tree, then /create opens it.
-  const trees = stored('familyTrees', {}).trees || [];
-  mineHTML = list('🌳 મારાં વૃક્ષો', [...trees].sort((x, y) => y.updatedAt - x.updatedAt).map(t => {
-    let tree = {}; try { tree = JSON.parse(t.tree); } catch {}
-    return row((tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', t.link?.key ? '🔗 ' + t.link.key : 'આ ફોન/બ્રાઉઝરમાં', '/create', 'ખોલો', ' data-id="' + esc(t.id) + '"');
-  }));
-  $('lists').onclick = e => {
-    const id = e.target.dataset?.id; if (!id) return;
-    const c = stored('familyTrees', null); if (c) { c.active = id; localStorage.setItem('familyTrees', JSON.stringify(c)); }
-  };
-  showSeen(a);
+  renderTrees(a);
 }
 // Signed out: the "make your tree" buttons open a sign-in sheet; after sign-in → /create.
 const loadGsi = () => gsi ||= new Promise((ok, no) => {
@@ -397,9 +441,9 @@ function openSheet() {
 $('sheet').onclick = e => { if (e.target.closest('[data-close]')) $('sheet').hidden = true; };
 addEventListener('keydown', e => { if (e.key === 'Escape') $('sheet').hidden = true; });
 function signedOutView(id) {
-  clientId = id; showSeen(null);
+  clientId = id; renderTrees(null);
   if (!clientId) return; // sign-in not set up: the buttons just go to /create
-  document.querySelectorAll('.cta').forEach(b => b.onclick = e => { e.preventDefault(); openSheet(); });
+  document.querySelectorAll('.cta, .newt').forEach(b => b.onclick = e => { e.preventDefault(); openSheet(); });
   loadGsi().catch(() => {}); // warm up, so the sheet opens with the button ready
 }
 const live = matchMedia('(min-width: 960px)'), showLive = () => { if (live.matches && !$('liveFrame').src) $('liveFrame').src = '/s/sample?embed'; };
