@@ -293,6 +293,7 @@ function render() {
   document.getElementById('meBtn').textContent = me ? 'બીજું નામ' : 'મારા સંબંધ';
   document.getElementById('hTitle').textContent = (root.title ?? 'રાદડિયા પરિવાર') || root.name || 'પરિવાર વૃક્ષ';
   document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', document.getElementById('hTitle').textContent);
+  document.title = [document.getElementById('hTitle').textContent, root.subtitle ?? 'Radadiya Parivar', 'Family Tree'].filter(Boolean).join(' · '); // also the PDF file name
   if (me) document.getElementById('meName').textContent = me.name;
   // Trunk = the single-child chain from the eldest ancestor; the canopy fans out from the first fork.
   const trunk = [root];
@@ -885,6 +886,12 @@ function syncSeen(add) {
   if (account && Object.keys(newer).length) fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seen: newer }) })
     .then(r => r.ok && r.json()).then(a => { if (a) account = a; }, () => {});
 }
+// A read link that no longer exists drops out of "Trees I've seen" (this browser and the account).
+function forgetSeen(key) {
+  const seen = seenOf(); if (!seen[key] && !account?.seen?.[key]) return;
+  delete seen[key]; try { localStorage.setItem('seenTrees', JSON.stringify(seen)); } catch {}
+  if (account) { delete account.seen[key]; fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ unseen: [key] }) }).catch(() => {}); }
+}
 // Creating trees needs sign-in: the editor is covered by this until you sign in.
 function showGate() {
   const g = document.getElementById('gate');
@@ -894,7 +901,9 @@ function showGate() {
 }
 // Adds the account's online trees that this browser doesn't have yet to My trees (without opening them). Returns how many.
 async function gotAccount(a) {
-  account = a; setLoginBtn(); syncSeen();
+  account = a; setLoginBtn();
+  if (viewKey && root.name === 'Link not found') forgetSeen(viewKey); // signed in after the link failed
+  syncSeen();
   if (viewKey) return 0; // read links never touch this browser's own trees
   localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), ...a.secrets })); // account wins: a link's key may have been replaced (moved to this account)
   let added = 0;
@@ -993,7 +1002,7 @@ function switchTree(id, refresh = true) {
   past = historyForTree?.past || []; future = historyForTree?.future || []; last = ser();
   mePick = null; lastMeTap = null; hl = null; document.getElementById('relCard').hidden = true;
   if (shaping) toggleShape();
-  history.replaceState(null, '', '/create'); document.title = 'Family Tree';
+  history.replaceState(null, '', '/create');
   save(); saveHist(); render(); syncUndo(); setSync(''); fit();
   if (refresh && activeLink.key) checkLatest();
   return true;
@@ -1908,8 +1917,8 @@ const editOpenCtx = treeContext();
 syncUndo(); // Draw once after shared data and fonts are ready.
 const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
-  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; if (!embed) syncSeen({ [viewKey]: { t: (root.title ?? 'રાદડિયા પરિવાર') || root.name || viewKey, s: root.subtitle ?? 'Radadiya Parivar', at: Date.now() } }); return true; })
-  .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
+  .then(t => { root = clean(t); if (!embed) syncSeen({ [viewKey]: { t: (root.title ?? 'રાદડિયા પરિવાર') || root.name || viewKey, s: root.subtitle ?? 'Radadiya Parivar', at: Date.now() } }); return true; })
+  .catch(() => { root = { ...fresh(), name: 'Link not found' }; forgetSeen(viewKey); return false; });
 const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
   .then(async r => {
     if (!r.ok || r.headers.get('x-owner') !== '1') throw 0;

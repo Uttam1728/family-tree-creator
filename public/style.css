@@ -192,3 +192,13 @@ body { --dock: calc(88px + env(safe-area-inset-bottom)); }
 @media (min-width: 700px) { body { --dock: 92px; } .dock { left: 50%; right: auto; bottom: 16px; width: 440px; transform: translateX(-50%); } }
 #folz { position: absolute; pointer-events: none; } #folz[hidden] { display: none; }
 @media print { #folz { display: none !important; } }
+/* A small flock crosses the sky now and then (decor only) */
+#birds { position: fixed; z-index: 2; top: 120px; left: 0; width: 110px; pointer-events: none; opacity: 0; animation: birds-fly 45s linear 3s infinite; }
+#birds svg { display: block; width: 100%; overflow: visible; }
+#birds path { fill: none; stroke: #4a4a55; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#birds path { animation: birds-flap .5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+#birds g:nth-child(2n) path { animation-delay: -.25s; } #birds g:nth-child(3n) path { animation-duration: .43s; }
+@keyframes birds-fly { 0% { opacity: 1; transform: translate(-120px, 0); } 30% { opacity: 1; transform: translate(calc(100vw + 20px), -50px); } 30.1%, 100% { opacity: 0; transform: translate(calc(100vw + 20px), -50px); } }
+@keyframes birds-flap { from { transform: scaleY(1); } to { transform: scaleY(-.5); } }
+@media (prefers-reduced-motion: reduce) { #birds { display: none; } }
+@media print { #birds { display: none !important; } }

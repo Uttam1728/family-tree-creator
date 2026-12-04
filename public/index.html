@@ -412,7 +412,8 @@ function renderTrees(account) {
     + group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>');
   // seen trees from before subtitles were remembered: read it from the link once
   $('lists').querySelectorAll('.st[data-k]').forEach(async el => {
-    const k = el.dataset.k, t = await fetch('/api/share/' + k).then(r => r.ok ? r.json() : null).catch(() => null);
+    const k = el.dataset.k, r = await fetch('/api/share/' + k).catch(() => null), t = r?.ok ? await r.json() : null;
+    if (r?.status === 404) { el.closest('.r')?.remove(); const seen = stored('seenTrees', {}); delete seen[k]; localStorage.setItem('seenTrees', JSON.stringify(seen)); return; } // link deleted
     if (!t) return;
     const s = t.subtitle ?? 'Radadiya Parivar'; $('lists').querySelectorAll(`.st[data-k="${k}"]`).forEach(x => x.textContent = s || '🔗 ' + k);
     const seen = stored('seenTrees', {}); if (seen[k]) { seen[k].s = s; localStorage.setItem('seenTrees', JSON.stringify(seen)); }

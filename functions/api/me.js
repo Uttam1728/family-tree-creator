@@ -1,7 +1,7 @@
 // Optional Google sign-in. Your account keeps the secrets of your share links, so My trees opens on any device.
 //   GET    /api/me               -> {name, email, picture, secrets} when signed in; else 401 {clientId} (null = sign-in not set up)
 //   POST   /api/me {credential}  -> signs in with a Google ID token (from the "Sign in with Google" button); sets the sid cookie
-//   PUT    /api/me {secrets?, seen?} -> adds {key: secret} pairs / read links you opened ({key: {t: title, at}}) to the account
+//   PUT    /api/me {secrets?, seen?, unseen?} -> adds {key: secret} pairs / read links you opened ({key: {t: title, at}}) to the account
 //   DELETE /api/me               -> signs out
 // KV: "user:<google sub>" = {name, email, picture, secrets, seen}; "sess:<sha256(token)>" = google sub (expires after a year).
 // The sid cookie is on Path=/api so /api/share can check it too (making a new link needs sign-in).
@@ -59,10 +59,10 @@ export async function onRequestPost({ request, env }) {
 export async function onRequestPut({ request, env }) {
   const m = await me(request, env);
   if (!m) return json({ error: 'Please sign in again' }, 401);
-  const { secrets = {}, seen = {} } = await request.json().catch(() => ({}));
+  const { secrets = {}, seen = {}, unseen = [] } = await request.json().catch(() => ({}));
   const pairs = secrets && typeof secrets === 'object' ? Object.entries(secrets) : null;
   const seens = seen && typeof seen === 'object' ? Object.entries(seen) : null;
-  if (!pairs || !seens || !pairs.length && !seens.length
+  if (!pairs || !seens || !Array.isArray(unseen) || !unseen.every(k => KEY.test(k)) || !pairs.length && !seens.length && !unseen.length
     || !pairs.every(([k, s]) => KEY.test(k) && typeof s === 'string' && s.length >= 16 && s.length <= 200)
     || !seens.every(([k, v]) => KEY.test(k) && typeof v?.t === 'string' && v.t.length <= 100 && Number.isFinite(v.at))) return json({ error: 'bad request' }, 400);
   const merged = { ...m.user.secrets, ...secrets };
@@ -70,6 +70,7 @@ export async function onRequestPut({ request, env }) {
   m.user.secrets = merged;
   const all = { ...m.user.seen };
   for (const [k, v] of seens) if (!(all[k]?.at >= v.at)) all[k] = { t: v.t, at: v.at, ...(typeof v.s === 'string' && v.s.length <= 100 ? { s: v.s } : {}) };
+  for (const k of unseen) delete all[k]; // links that no longer exist
   m.user.seen = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SEEN)); // newest 50
   await env.SHARES.put('user:' + m.sub, JSON.stringify(m.user));
   return json(view(m.user));

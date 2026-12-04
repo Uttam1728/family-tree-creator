@@ -53,26 +53,26 @@
   <small id="treeStoreStatus" class="edit" role="status" hidden></small>
 </div>
 </header>
+<div id="birds" aria-hidden="true"><svg viewBox="0 0 100 40"><g><path d="M0 8q5-6 10 0q5-6 10 0"/></g><g transform="translate(18 12)"><path d="M0 8q4-5 8 0q4-5 8 0"/></g><g transform="translate(36 2)"><path d="M0 8q4-5 8 0q4-5 8 0"/></g><g transform="translate(30 24)"><path d="M0 8q3-4 6 0q3-4 6 0"/></g><g transform="translate(52 16)"><path d="M0 8q3-4 6 0q3-4 6 0"/></g></svg></div>
 <div id="scroll"><div id="wrap"><canvas id="folc"></canvas><canvas id="folz" hidden></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
 <div id="gate" hidden><div style="font-size:56px">🌳</div><h2>ચાલો, પરિવારનું વૃક્ષ બનાવીએ</h2><p>પહેલાં Google થી સાઇન ઇન કરો, જેથી તમારું વૃક્ષ સચવાઈ રહે ને કોઈ પણ ફોન કે કમ્પ્યુટરમાં ખુલે.</p><div id="gateBtn"></div><small id="gateErr" role="status"></small><small><a href="/">← હોમ</a> · <a href="/privacy" target="_blank">ગોપનીયતા</a></small></div>
 <button class="ib fitbtn" onclick="fit()" title="આખું વૃક્ષ સ્ક્રીનમાં" aria-label="આખું વૃક્ષ"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button>
 <div id="coach" hidden></div>
 <nav class="dock">
-  <button onclick="openFind(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span>શોધો</span></button>
   <button class="viewonly" onclick="openFindMe(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span id="meBtn">મારા સંબંધ</span></button>
-  <button class="edit" onclick="sendTree(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>મોકલો</span></button>
+  <button onclick="sendTree(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>મોકલો</span></button>
+  <button onclick="openPrint(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg><span>PDF</span></button>
   <button onclick="grow()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>ઊગતું જુઓ</span></button>
   <button onclick="openMore(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span>વધુ</span></button>
 </nav>
 <div class="more" id="more" hidden><div class="bg" onclick="closeMore()"></div><div class="panel" onclick="event.stopPropagation()"><div class="grab"></div><h3>વધુ</h3>
-  <button class="item viewonly" onclick="closeMore(); sendTree()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg></span><span><b>પરિવારને મોકલો</b><small>WhatsApp પર લિંક મોકલો</small></span></button>
+  <button class="item" onclick="closeMore(); openFind(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></span><span><b>શોધો</b><small>નામ શોધો, બે જણનો સંબંધ જુઓ</small></span></button>
   <button class="item edit" onclick="closeMore(); openFindMe(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg></span><span><b>મારા સંબંધ</b><small>તમારું નામ પસંદ કરો, દરેક તમારા શું થાય તે જુઓ</small></span></button>
   <button class="item edit" onclick="closeMore(); openShare(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span><b>લિંકનાં સેટિંગ</b><small>લિંકનું નામ, ખાનગી એડિટ લિંક, જૂનાં વર્ઝન</small></span></button>
   <button class="item edit" id="shapeBtn" onclick="closeMore(); toggleShape()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-move"/></svg></span><span><b>ડાળીઓ ગોઠવો</b><small>હાથથી વાળો, ખસેડો</small></span></button>
   <button class="item edit" id="treesBtn" onclick="closeMore(); openMyTrees(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg></span><span><b>મારાં વૃક્ષો</b><small>બીજું વૃક્ષ ખોલો</small></span></button>
   <button class="item edit" onclick="closeMore(); openNewTree(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></span><span><b>નવું વૃક્ષ</b><small>બીજા પરિવાર માટે</small></span></button>
   <button class="item" id="installBtn" onclick="closeMore(); installApp()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><span><b>ફોનમાં ઍપની જેમ રાખો</b><small>હોમ સ્ક્રીન પર આઇકન, એક ટૅપમાં ખૂલે</small></span></button>
-  <button class="item " onclick="closeMore(); openPrint(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg></span><span><b>છાપો / PDF</b><small>મોટું પોસ્ટર, QR કોડ સાથે</small></span></button>
   <button class="item edit" onclick="closeMore(); startOver(sample())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg></span><span><b>નમૂનાનું વૃક્ષ</b><small>એક નાનો નમૂનો ખોલો</small></span></button>
   <a class="item primary viewonly" href="/create"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-sprout"/></svg></span><span><b>તમારું વૃક્ષ બનાવો</b><small>તમારા પરિવાર માટે, મફત</small></span></a>
 </div></div>
