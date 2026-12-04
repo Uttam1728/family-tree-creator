@@ -31,6 +31,7 @@
   .brand { font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none; }
   .me { font: 600 13px system-ui, sans-serif; color: var(--soft); display: flex; align-items: center; gap: 8px; }
   .me img { width: 28px; height: 28px; border-radius: 50%; }
+  .me .signin { font: 700 14px system-ui, sans-serif; color: var(--ink); background: var(--paper); border: 1.5px solid #c9ad8c; border-radius: 999px; padding: 7px 16px; text-decoration: none; }
   .me button { font: inherit; color: var(--green); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
 
   .hero { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 20px; padding: 18px 0 40px; }
@@ -128,7 +129,8 @@
   @media (min-width: 761px) { .sheet { align-items: center; } .sheet .panel { border-radius: 24px; } }
 
   /* When you already have trees (option C): last-opened tree big, the others listed, the intro below under "learn more" */
-  .has-trees .hero, .has-trees .dock { display: none !important; }
+  .has-trees .dock { display: none !important; }
+  #about > .hero { padding-top: 6px; }
   #lists:empty { display: none; }
   #lists { padding: 10px 0 6px; }
   .cwrap { display: grid; gap: 18px; }
@@ -396,6 +398,8 @@ function treeEntries(account) {
 function renderTrees(account) {
   const all = treeEntries(account), [last] = all; // the big card repeats in its list below, so each list is complete
   document.body.classList.toggle('has-trees', !!last);
+  // with trees: the welcome (growing tree + heading) opens the "learn more" part, right after your lists
+  const hero = document.querySelector('.hero'); if (last) $('about').prepend(hero); else $('aboutT').before(hero);
   if (!last) { $('lists').innerHTML = ''; return; }
   const pic = e => e.img ? `<img src="${e.img}" alt="" loading="lazy">` : '<span class="ph">🌳</span>';
   const go = e => `href="${e.href}"${e.id ? ` data-id="${esc(e.id)}"` : ''}`;
@@ -443,6 +447,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') $('sheet').hidden = t
 function signedOutView(id) {
   clientId = id; renderTrees(null);
   if (!clientId) return; // sign-in not set up: the buttons just go to /create
+  $('me').hidden = false; $('me').innerHTML = '<button id="in1" class="signin">સાઇન ઇન</button>'; $('in1').onclick = openSheet;
   document.querySelectorAll('.cta, .newt').forEach(b => b.onclick = e => { e.preventDefault(); openSheet(); });
   loadGsi().catch(() => {}); // warm up, so the sheet opens with the button ready
 }
@@ -467,9 +472,12 @@ try {
   await Promise.all([wood, leaves].map(i => i.decode().catch(() => {})));
   [leaves, ...document.querySelectorAll('[data-in]')].forEach(el => el.style.opacity = 0); // stay hidden until their turn
   root.classList.remove('anim');
-  animate(wood, { clipPath: ['inset(100% 0 0 0)', 'inset(0% 0 0 0)'], opacity: [1, 1] }, { duration: 1.3, ease: [0.3, 0.7, 0.2, 1] });
-  animate(leaves, { opacity: [0, 1], scale: [0.55, 1] }, { ...spring, delay: 0.75 });
-  animate('[data-in]', { opacity: [0, 1], y: [18, 0] }, { duration: 0.55, delay: stagger(0.09, { startDelay: 0.5 }), ease: 'easeOut' });
+  // plays when the hero comes into view: at once for new visitors; for people with trees it sits lower (under "learn more")
+  inView('.hero', () => {
+    animate(wood, { clipPath: ['inset(100% 0 0 0)', 'inset(0% 0 0 0)'], opacity: [1, 1] }, { duration: 1.3, ease: [0.3, 0.7, 0.2, 1] });
+    animate(leaves, { opacity: [0, 1], scale: [0.55, 1] }, { ...spring, delay: 0.75 });
+    animate('[data-in]', { opacity: [0, 1], y: [18, 0] }, { duration: 0.55, delay: stagger(0.09, { startDelay: 0.5 }), ease: 'easeOut' });
+  }, { amount: 0.3 });
 
   // Sections slide in as you reach them; lists of cards come one after another.
   const later = [...document.querySelectorAll('.reveal')];
