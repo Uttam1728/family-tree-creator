@@ -139,6 +139,8 @@
   .last .in { display: block; padding: 14px 16px 16px; } .last .k { font: 700 12px system-ui, sans-serif; letter-spacing: .05em; color: var(--green); }
   .last b { display: block; font-size: 24px; line-height: 1.3; } .last .muted { font: 13px system-ui, sans-serif; color: var(--soft); }
   .last .btn { width: 100%; margin-top: 12px; }
+  .st { display: block; font: italic 13px/1.3 Georgia, serif; color: var(--soft); margin: -1px 0 3px; } .st:empty { display: none; }
+  .last .st { font-size: 15px; }
   .tag { display: inline-block; font: 700 11px system-ui, sans-serif; padding: 1px 7px; border-radius: 999px; letter-spacing: 0; }
   .tag.mine { background: #e8f5dc; color: #2f6b1f; } .tag.view { background: #eef3f8; color: #4b6478; }
   #lists h2 { font-size: 20px; text-align: left; margin: 0 0 10px; } #lists .tlist + h2 { margin-top: 20px; }
@@ -384,13 +386,13 @@ const day = at => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new 
 function treeEntries(account) {
   const out = new Map(), seen = stored('seenTrees', {});
   for (const [k, v] of Object.entries(account?.seen || {})) if (!(seen[k]?.at >= v.at)) seen[k] = v;
-  for (const [k, v] of Object.entries(seen)) out.set(k, { t: v.t, sub: 'છેલ્લે જોયું: ' + day(v.at), at: v.at, img: '/api/share/' + k + '/image.jpg', href: '/s/' + k });
+  for (const [k, v] of Object.entries(seen)) out.set(k, { t: v.t, s: v.s, key: k, sub: 'છેલ્લે જોયું: ' + day(v.at), at: v.at, img: '/api/share/' + k + '/image.jpg', href: '/s/' + k });
   const thumbs = stored('treeThumbs', {}), opened = stored('treeOpened', {});
   if (account) for (const t of stored('familyTrees', {}).trees || []) {
     let tree = {}; try { tree = JSON.parse(t.tree); } catch {}
     let n = 0, g = 0; (function w(x, d) { n++; g = Math.max(g, d); (x.children || []).forEach(c => w(c, d + 1)); })(tree, 1);
     const k = t.link?.key, at = Math.max(t.updatedAt || 0, opened[t.id] || 0, out.get(k)?.at || 0);
-    out.set(k || t.id, { t: (tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', sub: n + ' સભ્યો · ' + g + ' પેઢી · ' + day(at),
+    out.set(k || t.id, { t: (tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', s: tree.subtitle ?? 'Radadiya Parivar', key: k, sub: n + ' સભ્યો · ' + g + ' પેઢી · ' + day(at),
       at, img: thumbs[t.id] || (k ? '/api/share/' + k + '/image.jpg' : ''), href: '/create', id: t.id });
   }
   return [...out.values()].sort((a, b) => b.at - a.at);
@@ -404,12 +406,20 @@ function renderTrees(account) {
   const pic = e => e.img ? `<img src="${e.img}" alt="" loading="lazy">` : '<span class="ph">🌳</span>';
   const go = e => `href="${e.href}"${e.id ? ` data-id="${esc(e.id)}"` : ''}`;
   const tag = e => e.id ? '<span class="tag mine">✏️ મારું</span>' : '<span class="tag view">👁 જોવા માટે</span>';
-  const row = e => `<a class="r" ${go(e)}>${pic(e)}<span><b>${esc(e.t)}</b><small>${tag(e)} ${esc(e.sub)}</small></span><span class="go">›</span></a>`;
+  const st = e => `<i class="st"${e.key && e.s === undefined ? ` data-k="${esc(e.key)}"` : ''}>${esc(e.s || (e.key && e.s !== undefined ? '🔗 ' + e.key : ''))}</i>`; // subtitle, else the link name (old seen entries: filled in below)
+  const row = e => `<a class="r" ${go(e)}>${pic(e)}<span><b>${esc(e.t)}</b>${st(e)}<small>${tag(e)} ${esc(e.sub)}</small></span><span class="go">›</span></a>`;
   const group = (title, items, extra = '') => items.length || extra ? `<h2>${title}</h2><div class="tlist">${items.map(row).join('')}${extra}</div>` : '';
   $('lists').innerHTML = `<div class="cwrap">
-    <a class="last" ${go(last)}>${pic(last)}<span class="in"><span class="k">છેલ્લે ખોલેલું · ${tag(last)}</span><b>${esc(last.t)}</b><span class="muted">${esc(last.sub)}</span><span class="btn primary">🌳 ખોલો</span></span></a>
+    <a class="last" ${go(last)}>${pic(last)}<span class="in"><span class="k">છેલ્લે ખોલેલું · ${tag(last)}</span><b>${esc(last.t)}</b>${st(last)}<span class="muted">${esc(last.sub)}</span><span class="btn primary">🌳 ખોલો</span></span></a>
     <div>${group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>')}
       ${group('👁 મેં જોયેલાં વૃક્ષો', all.filter(e => !e.id))}</div></div>`;
+  // seen trees from before subtitles were remembered: read it from the link once
+  $('lists').querySelectorAll('.st[data-k]').forEach(async el => {
+    const k = el.dataset.k, t = await fetch('/api/share/' + k).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!t) return;
+    const s = t.subtitle ?? 'Radadiya Parivar'; $('lists').querySelectorAll(`.st[data-k="${k}"]`).forEach(x => x.textContent = s || '🔗 ' + k);
+    const seen = stored('seenTrees', {}); if (seen[k]) { seen[k].s = s; localStorage.setItem('seenTrees', JSON.stringify(seen)); }
+  });
   $('lists').querySelectorAll('img').forEach(i => i.onerror = () => i.replaceWith(Object.assign(document.createElement('span'), { className: 'ph', textContent: '🌳' })));
 }
 $('lists').onclick = e => { // opening one of your trees: make it the active tree, then /create opens it

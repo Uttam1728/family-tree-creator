@@ -1908,7 +1908,7 @@ const editOpenCtx = treeContext();
 syncUndo(); // Draw once after shared data and fonts are ready.
 const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
-  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; if (!embed) syncSeen({ [viewKey]: { t: (root.title ?? 'રાદડિયા પરિવાર') || root.name || viewKey, at: Date.now() } }); return true; })
+  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; if (!embed) syncSeen({ [viewKey]: { t: (root.title ?? 'રાદડિયા પરિવાર') || root.name || viewKey, s: root.subtitle ?? 'Radadiya Parivar', at: Date.now() } }); return true; })
   .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
 const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
   .then(async r => {

@@ -69,7 +69,7 @@ export async function onRequestPut({ request, env }) {
   if (Object.keys(merged).length > MAX) return json({ error: 'Too many trees in this account' }, 400);
   m.user.secrets = merged;
   const all = { ...m.user.seen };
-  for (const [k, v] of seens) if (!(all[k]?.at >= v.at)) all[k] = { t: v.t, at: v.at };
+  for (const [k, v] of seens) if (!(all[k]?.at >= v.at)) all[k] = { t: v.t, at: v.at, ...(typeof v.s === 'string' && v.s.length <= 100 ? { s: v.s } : {}) };
   m.user.seen = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SEEN)); // newest 50
   await env.SHARES.put('user:' + m.sub, JSON.stringify(m.user));
   return json(view(m.user));
