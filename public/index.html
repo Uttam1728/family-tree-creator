@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>પરિવાર વૃક્ષ · આપણો પરિવાર, એક વૃક્ષ</title>
-<link rel="manifest" href="/manifest.webmanifest"><!-- no start_url: the icon opens the page it was added from (e.g. your family's /s/ link) -->
+<link rel="manifest" href="/manifest.webmanifest"><!-- the icon opens this homepage (/?app), where every tree is listed -->
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="પરિવાર વૃક્ષ"><meta name="theme-color" content="#bfe3ff">
@@ -106,7 +106,10 @@
   .row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #f0e4d2; }
   .row:first-child { border-top: 0; } .row div { flex: 1; min-width: 0; } .row b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row small { color: var(--soft); font-family: system-ui, sans-serif; } .row .btn { padding: 8px 16px; font-size: 14px; }
-  #mine h2, #seen h2 { font-size: 22px; margin: 26px 0 12px; }
+  #lists:empty { display: none; }
+  #lists { padding: 18px 0 8px; } #lists h2 { font-size: 20px; margin: 0 0 10px; text-align: left; } #lists .list + h2 { margin-top: 20px; }
+  #lists .row { padding: 14px 16px; } #lists .row b { font-size: 18px; } #lists .row .btn { background: var(--brown); border-color: var(--brown); color: #fff; padding: 10px 20px; font-size: 15px; }
+  #lists ~ .hero { padding-top: 10px; }
 
   .final { text-align: center; background: linear-gradient(135deg, #2f6b1f, #4c8a2c); color: #fff; border-radius: 26px; padding: 36px 20px; margin: 20px 0 10px; }
   .final h2 { color: #fff; } .final p { margin: 0 0 20px; opacity: .9; }
@@ -169,6 +172,7 @@
   <div class="me" id="me" hidden></div>
 </div>
 <main>
+  <div id="lists"></div>
   <section class="hero">
     <div>
       <h1 data-in>આપણો પરિવાર,<br><span>એક વૃક્ષ</span></h1>
@@ -185,8 +189,6 @@
     </div>
   </section>
 
-  <div id="mine"></div>
-  <div id="seen"></div>
 
   <section class="block">
     <h2 class="reveal">બનાવવું સાવ સહેલું</h2>
@@ -274,12 +276,13 @@
 </div>
 
 <script>
+sessionStorage.setItem('appHome', '1'); // installed app: launches land here; trees opened from here stay open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 const list = (title, rows) => rows.length ? '<h2>' + title + '</h2><div class="list">' + rows.join('') + '</div>' : '';
 const row = (name, sub, href, label, attr = '') => '<div class="row"><div><b>' + esc(name) + '</b><small>' + esc(sub) + '</small></div><a class="btn" href="' + href + '"' + attr + '>' + label + '</a></div>';
-let clientId = null, gsi = null;
+let clientId = null, gsi = null, mineHTML = '', seenHTML = '';
 
 // "Who is who" demo on the sample family (you are વેદ; વેદ's father is આરવ, his elder brother is નિરવ).
 const REL = { 'આરવ': 'પિતા', 'નિરવ': 'મોટા બાપા', 'કૃશ': 'મોટા ભાઈ', 'મહેશભાઈ': 'દાદા', 'સુરેશભાઈ': 'દાદા', 'રમેશભાઈ': 'પરદાદા' };
@@ -352,8 +355,9 @@ addEventListener('resize', () => zset(false));
 function showSeen(account) {
   const seen = stored('seenTrees', {});
   for (const [k, v] of Object.entries(account?.seen || {})) if (!(seen[k]?.at >= v.at)) seen[k] = v;
-  $('seen').innerHTML = list('👁 મેં જોયેલાં વૃક્ષો', Object.entries(seen).sort((a, b) => b[1].at - a[1].at)
-    .map(([k, v]) => row(v.t, '🔗 ' + k + ' · ' + new Date(v.at).toLocaleDateString(), '/s/' + k, 'જુઓ')));
+  seenHTML = list('👁 મેં જોયેલાં વૃક્ષો', Object.entries(seen).sort((a, b) => b[1].at - a[1].at)
+    .map(([k, v]) => row(v.t, 'છેલ્લે જોયું: ' + new Date(v.at).toLocaleDateString('gu-IN'), '/s/' + k, 'ખોલો')));
+  $('lists').innerHTML = mineHTML + seenHTML; // your trees first, before everything else on the page
 }
 function signedInView(a) {
   document.querySelectorAll('.cta').forEach(b => b.textContent = '🌱 મારું વૃક્ષ ખોલો');
@@ -362,11 +366,11 @@ function signedInView(a) {
   $('out1').onclick = async () => { await fetch('/api/me', { method: 'DELETE' }).catch(() => {}); location.reload(); };
   // My trees on this browser: "Open" makes it the active tree, then /create opens it.
   const trees = stored('familyTrees', {}).trees || [];
-  $('mine').innerHTML = list('🌳 મારાં વૃક્ષો', [...trees].sort((x, y) => y.updatedAt - x.updatedAt).map(t => {
+  mineHTML = list('🌳 મારાં વૃક્ષો', [...trees].sort((x, y) => y.updatedAt - x.updatedAt).map(t => {
     let tree = {}; try { tree = JSON.parse(t.tree); } catch {}
     return row((tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', t.link?.key ? '🔗 ' + t.link.key : 'આ ફોન/બ્રાઉઝરમાં', '/create', 'ખોલો', ' data-id="' + esc(t.id) + '"');
   }));
-  $('mine').onclick = e => {
+  $('lists').onclick = e => {
     const id = e.target.dataset?.id; if (!id) return;
     const c = stored('familyTrees', null); if (c) { c.active = id; localStorage.setItem('familyTrees', JSON.stringify(c)); }
   };

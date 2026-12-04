@@ -1,4 +1,6 @@
 {
+  "id": "/",
+  "start_url": "/?app",
   "name": "પરિવાર વૃક્ષ · Family Tree",
   "short_name": "પરિવાર વૃક્ષ",
   "description": "આખો પરિવાર એક જ વૃક્ષ પર",
@@ -8,8 +10,21 @@
   "theme_color": "#bfe3ff",
   "lang": "gu",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

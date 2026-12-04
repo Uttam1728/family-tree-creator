@@ -7,6 +7,11 @@ const sample = () => structuredClone(SAMPLE);
 // Shared link /s/<key>: read-only view of someone's tree, loaded from the server; never touches this browser's own tree.
 const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
 if (viewKey) document.body.classList.add('view');
+// Opened from the home-screen icon (installed app): always start at the homepage, where all your trees are listed —
+// icons added before this (they remember the page they were added from) included. The homepage marks the app session.
+if ((matchMedia('(display-mode: standalone)').matches || navigator.standalone) && !sessionStorage.getItem('appHome')) {
+  sessionStorage.setItem('appHome', '1'); location.replace('/?app');
+}
 // ?embed: the live demo inside the homepage (desktop sidebar) — not remembered as "seen", links open the whole window.
 const embed = new URLSearchParams(location.search).has('embed');
 if (embed) { document.body.classList.add('embed'); addEventListener('click', e => { const a = e.target.closest('a[href]'); if (a) a.target = '_top'; }, true); }
