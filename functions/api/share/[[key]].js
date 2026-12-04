@@ -3,10 +3,13 @@
 //   GET  /api/share/<key>/image.jpg        -> picture of the tree for WhatsApp/link previews (stored as "img:<key>")
 //   GET  /api/share/<key>/versions         -> owner only (x-edit-secret): last 10 editing-session versions, newest first
 //   POST /api/share  {key?, tree, secret, image?, snapshot?, base?, force?}  -> {key, savedAt}; only the browser that made a key can overwrite/delete it.
+//        Making a NEW link needs Google sign-in (sid cookie); updating your existing links doesn't.
 //        base = the savedAt this device last saw; if the link changed since (another device), answers 409 "changed" unless force.
 //   DELETE /api/share/<key>  {secret}
 // Versions ("ver:<key>"): when a save starts a new editing session (30+ min since the last version), or snapshot:true
 // (restoring), the tree as it was before is kept. Max 10.
+import { me } from '../me.js';
+
 const KEY = /^[a-z0-9-]{3,30}$/, SESSION = 30 * 60e3, KEEP = 10;
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -62,6 +65,7 @@ export async function onRequestPost({ request, env }) {
     old = await env.SHARES.getWithMetadata(key);
     if (old.value !== null && old.metadata?.owner !== owner) return json({ error: 'This name is taken, try another' }, 409);
   }
+  if (old.value === null && !await me(request, env)) return json({ error: 'Please sign in with Google to make a new link' }, 401);
   const m = old.metadata || {};
   if (old.value !== null && !force && base !== undefined && m.savedAt && base !== m.savedAt) return json({ error: 'changed', savedAt: m.savedAt }, 409); // edited on another device
   let verAt = m.verAt || 0;

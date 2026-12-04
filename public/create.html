@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Family Tree</title>
+<link rel="manifest" href="/manifest.webmanifest"><!-- no start_url: the icon opens the page it was added from (e.g. your family's /s/ link) -->
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="પરિવાર વૃક્ષ"><meta name="theme-color" content="#bfe3ff">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- line icons, one style (24px grid, 2px round stroke) -->
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></symbol>
+  <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 21v-9"/><path d="M12 12C12 7 9 4 4 4c0 5 3 8 8 8z"/><path d="M12 14c0-4 3-7 8-7 0 4-3 7-8 7z"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="m9 6 3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></symbol>
+  <symbol id="i-tree" viewBox="0 0 24 24"><path d="M12 22v-7"/><path d="M9.5 18.5 12 16l2.5 2.5"/><path d="M12 15c-4.4 0-7-2.3-7-5.6A4.6 4.6 0 0 1 8.7 4.9 4 4 0 0 1 12 2.5a4 4 0 0 1 3.3 2.4A4.6 4.6 0 0 1 19 9.4c0 3.3-2.6 5.6-7 5.6z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></symbol>
+</svg>
+<header>
+  <button class="ib" onclick="location.href='/'" title="હોમ પેજ" aria-label="હોમ"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg></button>
+  <div class="ttl" onclick="if (!viewKey) { openMyTrees(...menuAt()); event.stopPropagation() }">
+    <h1><span id="hTitle">પરિવાર વૃક્ષ</span><svg class="ic chev edit" aria-hidden="true"><use href="#i-down"/></svg></h1>
+    <small class="viewonly">પરિવાર વૃક્ષ</small><small class="edit"><span id="syncStat"></span><span id="syncNone">મારાં વૃક્ષો</span></small>
+  </div>
+  <button class="ib edit" id="undoBtn" onclick="undo()" title="પાછું (Ctrl/⌘+Z)" aria-label="પાછું" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+  <button class="ib edit" id="redoBtn" onclick="redo()" title="ફરી કરો (Ctrl/⌘+Shift+Z)" aria-label="ફરી કરો" disabled><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
+  <button id="loginBtn" class="avatar" hidden onclick="openAccount(...menuAt()); event.stopPropagation()" title="Google થી સાઇન ઇન">સાઇન ઇન</button>
+  <div class="strip">
+  <small id="hint" hidden><span class="mouse">Click any name to edit / add children · wheel to zoom · drag to move</span><span class="touch">👆 Tap any name to edit or add children · pinch to zoom · drag to move</span></small>
+  <small id="viewHint" hidden></small>
+  <small id="meStatus" hidden>👤 <b id="meName"></b> ની નજરે</small>
+  <button id="meExit" onclick="setMe(null)" hidden aria-label="સામાન્ય દેખાવ">← પાછા</button>
+  <button id="resetShapes" class="edit" onclick="resetShapes()" hidden title="Put every branch back to its automatic shape">↺ બધી ડાળી પહેલાં જેવી</button>
+  <button class="edit" id="shapeDone" onclick="toggleShape()" hidden>✓ થઈ ગયું</button>
+  <small id="treeStoreStatus" class="edit" role="status" hidden></small>
+</div>
+</header>
+<div id="scroll"><div id="wrap"><canvas id="folc"></canvas><canvas id="folz" hidden></canvas><svg id="svg" xmlns="http://www.w3.org/2000/svg"></svg></div></div>
+<div id="gate" hidden><div style="font-size:56px">🌳</div><h2>ચાલો, પરિવારનું વૃક્ષ બનાવીએ</h2><p>પહેલાં Google થી સાઇન ઇન કરો, જેથી તમારું વૃક્ષ સચવાઈ રહે ને કોઈ પણ ફોન કે કમ્પ્યુટરમાં ખુલે.</p><div id="gateBtn"></div><small id="gateErr" role="status"></small><small><a href="/">← હોમ</a> · <a href="/privacy" target="_blank">ગોપનીયતા</a></small></div>
+<button class="ib fitbtn" onclick="fit()" title="આખું વૃક્ષ સ્ક્રીનમાં" aria-label="આખું વૃક્ષ"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg></button>
+<div id="coach" hidden></div>
+<nav class="dock">
+  <button onclick="openFind(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span>શોધો</span></button>
+  <button class="viewonly" onclick="openFindMe(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span id="meBtn">મારા સંબંધ</span></button>
+  <button class="edit" onclick="sendTree(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>મોકલો</span></button>
+  <button onclick="grow()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>ઊગતું જુઓ</span></button>
+  <button onclick="openMore(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span>વધુ</span></button>
+</nav>
+<div class="more" id="more" hidden><div class="bg" onclick="closeMore()"></div><div class="panel" onclick="event.stopPropagation()"><div class="grab"></div><h3>વધુ</h3>
+  <button class="item viewonly" onclick="closeMore(); sendTree()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg></span><span><b>પરિવારને મોકલો</b><small>WhatsApp પર લિંક મોકલો</small></span></button>
+  <button class="item edit" onclick="closeMore(); openFindMe(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg></span><span><b>મારા સંબંધ</b><small>તમારું નામ પસંદ કરો, દરેક તમારા શું થાય તે જુઓ</small></span></button>
+  <button class="item edit" onclick="closeMore(); openShare(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg></span><span><b>લિંકનાં સેટિંગ</b><small>લિંકનું નામ, ખાનગી એડિટ લિંક, જૂનાં વર્ઝન</small></span></button>
+  <button class="item edit" id="shapeBtn" onclick="closeMore(); toggleShape()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-move"/></svg></span><span><b>ડાળીઓ ગોઠવો</b><small>હાથથી વાળો, ખસેડો</small></span></button>
+  <button class="item edit" id="treesBtn" onclick="closeMore(); openMyTrees(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg></span><span><b>મારાં વૃક્ષો</b><small>બીજું વૃક્ષ ખોલો</small></span></button>
+  <button class="item edit" onclick="closeMore(); openNewTree(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></span><span><b>નવું વૃક્ષ</b><small>બીજા પરિવાર માટે</small></span></button>
+  <button class="item" id="installBtn" onclick="closeMore(); installApp()"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg></span><span><b>ફોનમાં ઍપની જેમ રાખો</b><small>હોમ સ્ક્રીન પર આઇકન, એક ટૅપમાં ખૂલે</small></span></button>
+  <button class="item " onclick="closeMore(); openPrint(...menuAt())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg></span><span><b>છાપો / PDF</b><small>મોટું પોસ્ટર, QR કોડ સાથે</small></span></button>
+  <button class="item edit" onclick="closeMore(); startOver(sample())"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-book"/></svg></span><span><b>નમૂનાનું વૃક્ષ</b><small>એક નાનો નમૂનો ખોલો</small></span></button>
+  <a class="item primary viewonly" href="/create"><span class="i"><svg class="ic" aria-hidden="true"><use href="#i-sprout"/></svg></span><span><b>તમારું વૃક્ષ બનાવો</b><small>તમારા પરિવાર માટે, મફત</small></span></a>
+</div></div>
+<div id="loader"><div class="sprout">🌳</div><div>Loading family tree…</div><small>પરિવાર વૃક્ષ લોડ થાય છે…</small></div>
+<div id="menu"></div>
+<div id="growCap"></div>
+<div id="posterQR"></div>
+<style id="pageSize"></style>
+<div id="relCard" hidden><div></div><button type="button" title="Clear" onclick="clearRel()">✕</button></div>
+<div id="dragcover"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

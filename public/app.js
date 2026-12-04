@@ -7,6 +7,9 @@ const sample = () => structuredClone(SAMPLE);
 // Shared link /s/<key>: read-only view of someone's tree, loaded from the server; never touches this browser's own tree.
 const viewKey = location.pathname.match(/^\/s\/([a-z0-9-]{3,30})\/?$/)?.[1];
 if (viewKey) document.body.classList.add('view');
+// ?embed: the live demo inside the homepage (desktop sidebar) — not remembered as "seen", links open the whole window.
+const embed = new URLSearchParams(location.search).has('embed');
+if (embed) { document.body.classList.add('embed'); addEventListener('click', e => { const a = e.target.closest('a[href]'); if (a) a.target = '_top'; }, true); }
 // Private edit link /e/<key>#<secret>: loads that online tree here for editing (the secret never leaves the # part).
 const editKey = location.pathname.match(/^\/e\/([a-z0-9-]{3,30})\/?$/)?.[1];
 const editSecret = decodeURIComponent(location.hash.slice(1)) || (editKey && JSON.parse(localStorage.getItem('shareSecrets') || '{}')[editKey]) || ''; // reload of /e/<key> on this device
@@ -90,8 +93,64 @@ let lastFol = null, foliageCache = null, folPaint = null;
 const mangoOutline = new Path2D('M0 0 C8 -6 22 -7 34 0 C22 5 8 5 0 0Z');
 const mangoLight = new Path2D('M0 0 C8 -6 22 -7 34 0Z');
 const mangoVein = new Path2D('M1 0 L33 0');
+function drawFol(g, item) {
+  const [type, ...a] = item;
+  g.save();
+  if (type === 'leaf') {
+    const [x, y, angle, scale, color] = a;
+    g.translate(x, y); g.rotate(angle); g.scale(scale, scale);
+    g.fillStyle = color; g.fill(mangoOutline);
+    g.fillStyle = 'rgba(255,255,255,.14)'; g.fill(mangoLight);
+    g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .7; g.stroke(mangoVein);
+  } else if (type === 'twig') {
+    const [x, y, mx, my, tx2, ty2, width] = a;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(mx, my, tx2, ty2);
+    g.strokeStyle = '#5a3418'; g.lineWidth = width; g.lineCap = 'round'; g.stroke();
+  } else {
+    const [x, y, rx, ry = rx] = a;
+    g.translate(x, y); g.scale(rx, ry);
+    const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    if (type === 'mass') {
+      shade.addColorStop(0, 'rgba(63,127,47,.35)');
+      shade.addColorStop(.75, 'rgba(77,143,55,.25)');
+      shade.addColorStop(1, 'rgba(77,143,55,0)');
+    } else {
+      shade.addColorStop(0, 'rgba(23,63,21,.16)');
+      shade.addColorStop(1, 'rgba(23,63,21,0)');
+    }
+    g.fillStyle = shade; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+// Zoomed in past the leaves' painted sharpness: redraw just the visible part at screen sharpness (#folz, inside #wrap
+// so it pans with the tree). Cheap: one screen of pixels, leaves outside it skipped.
+let folBaseK = 1;
+function hideDetail() { const d = document.getElementById('folz'); if (d) d.hidden = true; const c = document.getElementById('folc'); if (c) c.style.clipPath = ''; }
+function drawDetail() {
+  const d = document.getElementById('folz'), dpr = devicePixelRatio || 1, s = z * dpr;
+  if (!d || !lastFol || growing || s <= folBaseK * 1.15) return hideDetail();
+  const [scene, ox, oy] = lastFol, m = 0.25; // draw a quarter screen extra on each side for small pans
+  const vw = scroller.clientWidth / z, vh = scroller.clientHeight / z;
+  const rx = Math.max(0, -tx / z - vw * m), ry = Math.max(0, -ty / z - vh * m);
+  const rw = Math.min(W - rx, vw * (1 + 2 * m)), rh = Math.min(H - ry, vh * (1 + 2 * m));
+  if (rw <= 0 || rh <= 0) return hideDetail();
+  const k = Math.min(s, 4096 / rw, 4096 / rh);
+  d.width = Math.ceil(rw * k); d.height = Math.ceil(rh * k);
+  Object.assign(d.style, { left: rx + 'px', top: ry + 'px', width: rw + 'px', height: rh + 'px' });
+  const g = d.getContext('2d'), pad = 160;
+  g.setTransform(k, 0, 0, k, (ox - rx) * k, (oy - ry) * k);
+  for (const it of scene) {
+    const x = it[1] + ox, y = it[2] + oy;
+    if (x < rx - pad || x > rx + rw + pad || y < ry - pad || y > ry + rh + pad) continue;
+    drawFol(g, it);
+  }
+  const base = document.getElementById('folc');
+  d.style.opacity = getComputedStyle(base).opacity;
+  base.style.clipPath = `path(evenodd, "M0 0H${W}V${H}H0Z M${rx} ${ry}h${rw}v${rh}h${-rw}Z")`; // don't double the soft shading under the sharp patch
+  d.hidden = false;
+}
 function paintFoliage(scene, ox, oy, sharp = 0) {
-  lastFol = [scene, ox, oy];
+  lastFol = [scene, ox, oy]; hideDetail();
   const c = document.getElementById('folc');
   c.style.width = W + 'px'; c.style.height = H + 'px';
   if (!scene.length) { ++folToken; folPaint = null; c.width = c.height = 0; painted(); return Promise.resolve(); }
@@ -99,6 +158,7 @@ function paintFoliage(scene, ox, oy, sharp = 0) {
   const budget = phone ? 4e6 : 16e6;
   const k = sharp || Math.min(phone ? 1 : 2, Math.sqrt(budget / (W * H)), 8192 / W, 8192 / H);
   const cw = Math.max(1, Math.floor(W * k)), ch = Math.max(1, Math.floor(H * k));
+  folBaseK = k;
   if (folPaint && folPaint.scene === scene && folPaint.ox === ox && folPaint.oy === oy &&
       folPaint.cw === cw && folPaint.ch === ch && folPaint.w === W && folPaint.h === H) {
     const cached = folPaint;
@@ -115,33 +175,7 @@ function paintFoliage(scene, ox, oy, sharp = 0) {
     let until = performance.now() + 8;
     for (let i = 0; i < scene.length; i++) {
       if (token !== folToken) return;
-      const [type, ...a] = scene[i];
-      g.save();
-      if (type === 'leaf') {
-        const [x, y, angle, scale, color] = a;
-        g.translate(x, y); g.rotate(angle); g.scale(scale, scale);
-        g.fillStyle = color; g.fill(mangoOutline);
-        g.fillStyle = 'rgba(255,255,255,.14)'; g.fill(mangoLight);
-        g.strokeStyle = 'rgba(0,0,0,.2)'; g.lineWidth = .7; g.stroke(mangoVein);
-      } else if (type === 'twig') {
-        const [x, y, mx, my, tx2, ty2, width] = a;
-        g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(mx, my, tx2, ty2);
-        g.strokeStyle = '#5a3418'; g.lineWidth = width; g.lineCap = 'round'; g.stroke();
-      } else {
-        const [x, y, rx, ry = rx] = a;
-        g.translate(x, y); g.scale(rx, ry);
-        const shade = g.createRadialGradient(0, 0, 0, 0, 0, 1);
-        if (type === 'mass') {
-          shade.addColorStop(0, 'rgba(63,127,47,.35)');
-          shade.addColorStop(.75, 'rgba(77,143,55,.25)');
-          shade.addColorStop(1, 'rgba(77,143,55,0)');
-        } else {
-          shade.addColorStop(0, 'rgba(23,63,21,.16)');
-          shade.addColorStop(1, 'rgba(23,63,21,0)');
-        }
-        g.fillStyle = shade; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill();
-      }
-      g.restore();
+      drawFol(g, scene[i]);
       // Give touch input and the loader a turn on slower CPUs; abandon obsolete edits.
       if (i % 64 === 63 && performance.now() >= until) {
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -227,9 +261,9 @@ function render() {
 
   document.getElementById('meStatus').hidden = !me;
   document.getElementById('meExit').hidden = !me;
-  document.getElementById('hint').hidden = !!me;
-  document.getElementById('viewHint').hidden = !!me;
-  document.getElementById('meBtn').textContent = me ? '👤 Change person' : '👤 Find yourself';
+  document.getElementById('meBtn').textContent = me ? 'બીજું નામ' : 'મારા સંબંધ';
+  document.getElementById('hTitle').textContent = (root.title ?? 'રાદડિયા પરિવાર') || root.name || 'પરિવાર વૃક્ષ';
+  document.querySelector('meta[name=apple-mobile-web-app-title]')?.setAttribute('content', document.getElementById('hTitle').textContent);
   if (me) document.getElementById('meName').textContent = me.name;
   // Trunk = the single-child chain from the eldest ancestor; the canopy fans out from the first fork.
   const trunk = [root];
@@ -551,11 +585,33 @@ function update() {
 
 // ---- inline editor panel (no browser pop-ups; Undo covers mistakes) ----
 function closeMenu() { menu.style.display = 'none'; menu.dataset.mode = ''; }
+// Boxes opened from the top/bottom bars appear near the top middle (on phones #menu spans the width anyway).
+const menuAt = () => [Math.max(8, innerWidth / 2 - 170), innerHeight]; // just above the bottom bar (phones: a bottom sheet, see CSS)
+// Phones: keep bottom sheets above the on-screen keyboard.
+visualViewport?.addEventListener('resize', () => document.body.style.setProperty('--kb', Math.max(0, innerHeight - visualViewport.height - visualViewport.offsetTop) + 'px'));
+// Add to Home Screen: Android/Chrome gives a real install prompt; iPhone Safari needs the Share → "Add to Home Screen" steps.
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+function installApp() {
+  if (installEvt) return installEvt.prompt().finally(() => { installEvt = null; });
+  const ios = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  menu.innerHTML = '<b>📲 ફોનમાં ઍપની જેમ રાખો</b>' + (ios
+    ? '<ol class="steps"><li>નીચે <b>Share</b> બટન <span class="kbd">⬆︎</span> દબાવો</li><li>નીચે સ્ક્રોલ કરીને <b>Add to Home Screen</b> (હોમ સ્ક્રીનમાં ઉમેરો) પસંદ કરો</li><li>ઉપર જમણે <b>Add</b> દબાવો</li></ol>'
+    : '<ol class="steps"><li>બ્રાઉઝરનું મેનુ <span class="kbd">⋮</span> ખોલો</li><li><b>Add to Home screen</b> કે <b>Install app</b> પસંદ કરો</li></ol>')
+    + '<small>પછી હોમ સ્ક્રીન પર 🌳 આઇકન દબાવો, ને આ વૃક્ષ સીધું ખૂલશે.</small><div class="r end"><button id="mClose" class="primary">બરાબર</button></div>';
+  document.getElementById('mClose').onclick = closeMenu;
+  showMenu(...menuAt());
+}
+function openMore() { closeMenu(); document.getElementById('installBtn').hidden = installed(); document.getElementById('more').hidden = false; }
+function closeMore() { document.getElementById('more').hidden = true; }
+addEventListener('keydown', e => { if (e.key === 'Escape') closeMore(); });
 function showMenu(x, y, mode = '') {
   menu.dataset.mode = mode;
   menu.style.display = 'flex';
   menu.style.left = Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px';
-  menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+  const dockTop = document.querySelector('.dock')?.getBoundingClientRect().top || innerHeight;
+  menu.style.top = Math.max(8, Math.min(y, dockTop - menu.offsetHeight - 8)) + 'px';
 }
 // when the box grows (More options opened, sons added…) slide it up so its bottom stays on screen
 new ResizeObserver(() => {
@@ -571,7 +627,7 @@ function openMenu(n, x, y) {
   const sibs = oldParent ? oldParent.children : []; // eldest first = leftmost branch
   const shaped = ['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n);
   menu.innerHTML = `
-    <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · son of ${esc(oldParent.name || '?')}</small>` : ''}</b>
+    <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · ${esc(oldParent.name || '?')}નો દીકરો</small>` : ''}</b>
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
     <div id="mSons" class="f">Sons${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
       <div id="mKids"></div>
@@ -780,7 +836,8 @@ const allSecrets = () => { // includes the old single 'shareSecret' for links ma
 function setLoginBtn() {
   const b = document.getElementById('loginBtn');
   b.hidden = !account && !googleClientId;
-  b.textContent = account ? '👤 ' + (account.name.split(' ')[0] || 'Account') : 'Sign in';
+  b.textContent = account ? ([...account.name.trim()][0] || '👤').toUpperCase() : 'સાઇન ઇન';
+  b.classList.toggle('in', !!account); b.title = account ? account.name : 'Google થી સાઇન ઇન';
 }
 async function backupSecrets() {
   if (!account) return;
@@ -789,9 +846,27 @@ async function backupSecrets() {
   const r = await fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secrets: s }) }).catch(() => null);
   if (r?.ok) account = await r.json();
 }
+// Read links you opened ("Trees I've seen"): {key: {t: title, at}} in this browser, and in your account when signed in.
+const seenOf = () => readStored('seenTrees', {});
+function syncSeen(add) {
+  const seen = { ...seenOf(), ...add };
+  for (const [k, v] of Object.entries(account?.seen || {})) if (!(seen[k]?.at >= v.at)) seen[k] = v;
+  try { localStorage.setItem('seenTrees', JSON.stringify(seen)); } catch {}
+  const newer = Object.fromEntries(Object.entries(seen).filter(([k, v]) => !(account?.seen?.[k]?.at >= v.at)));
+  if (account && Object.keys(newer).length) fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ seen: newer }) })
+    .then(r => r.ok && r.json()).then(a => { if (a) account = a; }, () => {});
+}
+// Creating trees needs sign-in: the editor is covered by this until you sign in.
+function showGate() {
+  const g = document.getElementById('gate');
+  g.hidden = false;
+  loadGsi().then(() => google.accounts.id.renderButton(document.getElementById('gateBtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill', locale: 'gu' }),
+    () => { document.getElementById('gateErr').textContent = 'Could not load Google sign-in (no internet?).'; });
+}
 // Adds the account's online trees that this browser doesn't have yet to My trees (without opening them). Returns how many.
 async function gotAccount(a) {
-  account = a; setLoginBtn();
+  account = a; setLoginBtn(); syncSeen();
+  if (viewKey) return 0; // read links never touch this browser's own trees
   localStorage.setItem('shareSecrets', JSON.stringify({ ...secretsOf(), ...a.secrets })); // account wins: a link's key may have been replaced (moved to this account)
   let added = 0;
   for (const [key, secret] of Object.entries(a.secrets)) {
@@ -815,29 +890,33 @@ const loadGsi = () => gsiLoading ||= new Promise((resolve, reject) => {
   document.head.append(sc);
 });
 async function signedIn({ credential }) {
-  const err = t => { const e = document.getElementById('gErr'); if (e) e.textContent = t; };
+  const err = t => { for (const id of ['gErr', 'gateErr']) { const e = document.getElementById(id); if (e) e.textContent = t; } };
   err('Signing in…');
   const r = await fetch('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }).catch(() => null);
   if (!r?.ok) return err('Sign-in failed. Please try again.');
   const added = await gotAccount(await r.json());
+  document.getElementById('gate').hidden = true;
+  if (viewKey) return closeMenu();
   openMyTrees(16, 65, added ? `Signed in. ${added} tree${added === 1 ? '' : 's'} from your account added below.` : 'Signed in. Your online trees are kept in your Google account.');
 }
 function openAccount(x, y) {
-  if (viewKey) return;
   if (account) {
     const n = Object.keys(account.secrets).length;
     menu.innerHTML = '<div class="r"><b style="flex:1">👤 ' + esc(account.name) + '</b><button id="mClose" aria-label="Close">✕</button></div>'
       + '<small>' + esc(account.email) + '</small>'
-      + '<small>' + n + ' online tree' + (n === 1 ? ' is' : 's are') + ' kept in this account. Sign in on another phone or computer to edit them there.</small>'
+      + (viewKey ? '<small>Trees you open are kept under 👁 Trees I\'ve seen.</small><div class="r"><a class="btn" href="/">🏠 Home</a><a class="btn primary" href="/create">🌱 Make your own tree</a></div>'
+        : '<small>' + n + ' online tree' + (n === 1 ? ' is' : 's are') + ' kept in this account. Sign in on another phone or computer to edit them there.</small>')
       + '<div class="r end"><button id="logout">Sign out</button></div>';
     menu.querySelector('#logout').onclick = async () => {
       await fetch('/api/me', { method: 'DELETE' }).catch(() => {});
       window.google?.accounts.id.disableAutoSelect();
       account = null; setLoginBtn(); closeMenu();
+      if (!viewKey) showGate();
     };
   } else {
     menu.innerHTML = '<div class="r"><b style="flex:1">Sign in</b><button id="mClose" aria-label="Close">✕</button></div>'
-      + '<small>Sign in with Google to open your online (shared) trees on any device. Trees on this browser stay here too.</small>'
+      + '<small>' + (viewKey ? 'Sign in with Google to keep the trees you see, and to make your own family tree.'
+        : 'Sign in with Google to open your online (shared) trees on any device. Trees on this browser stay here too.') + '</small>'
       + '<div id="gBtn" style="min-height:44px"></div><small id="gErr" role="status"></small>'
       + '<small>We only get your name, email and photo. <a href="/privacy" target="_blank">Privacy policy</a></small>';
     loadGsi().then(() => { const b = document.getElementById('gBtn'); if (b) google.accounts.id.renderButton(b, { theme: 'outline', size: 'large', text: 'signin_with' }); },
@@ -885,7 +964,7 @@ function switchTree(id, refresh = true) {
   past = historyForTree?.past || []; future = historyForTree?.future || []; last = ser();
   mePick = null; lastMeTap = null; hl = null; document.getElementById('relCard').hidden = true;
   if (shaping) toggleShape();
-  history.replaceState(null, '', '/'); document.title = 'Family Tree';
+  history.replaceState(null, '', '/create'); document.title = 'Family Tree';
   save(); saveHist(); render(); syncUndo(); setSync(''); fit();
   if (refresh && activeLink.key) checkLatest();
   return true;
@@ -924,7 +1003,7 @@ function openMyTrees(x = 16, y = 65, note = '') {
         + (item.link?.key ? '<small>🔗 ' + esc(item.link.key) + '</small>' : '') + '</div>'
         + '<button data-open>' + (current ? 'Return' : 'Open') + '</button><button data-more aria-label="More options for ' + esc(treeName(item)) + '" aria-expanded="false">⋯</button>'
         + '<div class="tree-actions" hidden><button data-rename>Rename</button><button data-copy>Duplicate</button><button data-remove>Remove</button></div></div>';
-    }).join('') + '</div>';
+    }).join('') + '</div>' + seenHTML();
   menu.querySelector('#mClose').onclick = closeMenu;
   menu.querySelector('#treeNew').onclick = () => openNewTree(x, y);
   menu.querySelectorAll('[data-tree-id]').forEach(row => {
@@ -945,6 +1024,13 @@ function openMyTrees(x = 16, y = 65, note = '') {
   });
   menu.onkeydown = e => { if (e.key === 'Escape') closeMenu(); };
   showMenu(x, y, 'trees');
+}
+// 👁 Trees I've seen: read links opened on this browser or (signed in) any device, newest first.
+function seenHTML() {
+  const list = Object.entries(seenOf()).sort((a, b) => b[1].at - a[1].at);
+  return list.length ? '<b>👁 Trees I\'ve seen</b><div class="tree-list">' + list.map(([k, v]) =>
+    '<div class="tree-row"><div class="tree-info"><b>' + esc(v.t) + '</b><small>🔗 ' + esc(k) + ' · ' + new Date(v.at).toLocaleDateString() + '</small></div>'
+    + '<a class="btn" href="/s/' + esc(k) + '">View</a></div>').join('') + '</div>' : '';
 }
 function openNewTree(x = 16, y = 65) { openTreeName(null, x, y); }
 function openTreeName(id, x, y) {
@@ -1136,12 +1222,13 @@ const wrapEl = document.getElementById('wrap');
 if (androidZoom) wrapEl.style.willChange = 'transform';
 // The tree stays on its own GPU layer, so panning/zooming just moves pixels (no repaint of ~5000 leaves).
 // After zooming stops, re-rasterise once at the new scale so it isn't blurry.
-let lastZ = z, frame = 0;
+let lastZ = z, frame = 0, detailT;
 function applyZoom() {
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
     wrapEl.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    clearTimeout(detailT); detailT = setTimeout(drawDetail, 450);
     if (z === lastZ) return;
     lastZ = z;
     clearTimeout(settle);
@@ -1156,8 +1243,12 @@ function applyZoom() {
 }
 function fit() {
   cancelAnimationFrame(flyFrame); flyFrame = 0;
-  z = Math.min(scroller.clientWidth / W, scroller.clientHeight / H, 1);
-  tx = (scroller.clientWidth - W * z) / 2; ty = (scroller.clientHeight - H * z) / 2;
+  // the top and bottom bars float over the tree: fit it into the space between them
+  const top = document.querySelector('header')?.getBoundingClientRect().bottom || 0;
+  const dock = document.querySelector('.dock')?.getBoundingClientRect(), bot = dock?.height ? innerHeight - dock.top + 8 : 0;
+  const h = Math.max(100, scroller.clientHeight - top - bot);
+  z = Math.min(scroller.clientWidth / W, h / H, 1);
+  tx = (scroller.clientWidth - W * z) / 2; ty = top + (h - H * z) / 2;
   applyZoom();
 }
 function zoomBy(f, mx = scroller.clientWidth / 2, my = scroller.clientHeight / 2) {
@@ -1288,10 +1379,10 @@ function toggleShape() {
   shaping = !shaping;
   document.getElementById('shapeBtn').classList.toggle('on', shaping);
   svg.classList.toggle('shaping', shaping);
-  document.getElementById('resetShapes').hidden = !shaping;
-  document.getElementById('hint').innerHTML = shaping
-    ? 'Shape mode: drag yellow dots to move a branch · white dots to bend it · drag a name to slide it along its branch'
-    : HINT;
+  document.getElementById('resetShapes').hidden = document.getElementById('shapeDone').hidden = !shaping;
+  const hint = document.getElementById('hint');
+  hint.hidden = !shaping;
+  hint.innerHTML = '✋ પીળું ટપકું ખેંચો: ડાળી ખસે · સફેદ ટપકું: ડાળી વળે · નામ ખેંચો: ડાળી પર સરકે';
   drawHandles();
 }
 function resetShapes() {
@@ -1347,7 +1438,7 @@ function relationHTML(A, B) {
   const r = relation(A, B), back = relation(B, A), nm = n => `<b>${esc(n.name)}</b>`;
   const say = (x, y, rel) => `<div class="rel">${nm(x)}, ${esc(y.name)}${rel.of} <b class="term">${rel.word}</b> થાય</div>`;
   const higher = r.g > 0 ? A : B, gen = r.g === 0 ? 'બંને એક જ પેઢીમાં' : `${esc(higher.name)} ${Math.abs(r.g)} પેઢી ઉપર`;
-  const common = r.lca === A || r.lca === B ? '' : ` · Common ancestor: ${nm(r.lca)} (${r.a} & ${r.b} પેઢી નીચે)`;
+  const common = r.lca === A || r.lca === B ? '' : ` · બંનેના વડવા: ${nm(r.lca)} (${r.a} અને ${r.b} પેઢી નીચે)`;
   return { r, html: say(A, B, r) + say(B, A, back) + `<small>પેઢી: ${gen}${common}</small>` };
 }
 // Tap two people on the tree (read-only links): the first lights up his line, the second shows how they're related.
@@ -1356,8 +1447,8 @@ function tapPerson(n) {
   if (hl && !hl.b && hl.a === n) return clearRel(); // tapping him again = deselect
   if (!hl || hl.b) {
     hl = { a: n };
-    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· son of ${esc(n.par.name)}</small>` : ''}</div><small>👆 Now tap another person to see how they're related</small>
-      <div><button class="me" onclick="setMe(hl.a)">👤 This is me: show everyone from my view</button></div>`;
+    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· ${esc(n.par.name)}નો દીકરો</small>` : ''}</div><small>👆 હવે બીજા કોઈ નામ પર ટૅપ કરો, બંનેનો સંબંધ દેખાશે</small>
+      <div><button class="me" onclick="setMe(hl.a)">👤 આ હું છું: બધા મારા શું થાય તે બતાવો</button></div>`;
   } else {
     const { r, html } = relationHTML(hl.a, n);
     hl = { a: hl.a, b: n, lca: r.lca }; body.innerHTML = html;
@@ -1394,8 +1485,8 @@ function attachPicker(inp, list, clearBtn, pool, onPick) {
     onPick(null); sync();
     const q = loose(inp.value.trim());
     const hits = q ? pool().filter(n => loose(n.name).includes(q)).slice(0, 8) : [];
-    list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(no name)')}${n.par ? `<small> · son of ${esc(n.par.name || '?')}</small>` : ''}</button>`).join('')
-      || (q ? '<small>No one with that name</small>' : '');
+    list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(નામ નથી)')}${n.par ? `<small> · ${esc(n.par.name || '?')}નો દીકરો</small>` : ''}</button>`).join('')
+      || (q ? '<small>આ નામનું કોઈ નથી</small>' : '');
     list.querySelectorAll('button').forEach(b => b.onclick = () => { const n = nodes[+b.dataset.p]; inp.value = n.name; list.innerHTML = ''; sync(); onPick(n); });
   };
   inp.onkeydown = e => {
@@ -1409,12 +1500,12 @@ let findTap = null;
 function openFindMe(x, y) {
   stopGrow(); document.getElementById('relCard').hidden = true;
   menu.innerHTML = `
-    <b>👤 ${meNode() ? 'Choose another person' : 'Find yourself'}</b>
-    <small>See what you call everyone in the tree: પિતા, કાકા, ભાઈ…</small>
-    <label class="f">Your name<span class="pick"><input id="meQ" placeholder="Type your name" autocomplete="off"><button id="meX" type="button" title="Clear">✕</button></span></label>
+    <b>👤 ${meNode() ? 'બીજું નામ પસંદ કરો' : 'મારા સંબંધ'}</b>
+    <small>તમારું નામ પસંદ કરો, ને જુઓ કે વૃક્ષમાં દરેક તમારા શું થાય: પિતા, કાકા, ભાઈ…</small>
+    <label class="f">તમારું નામ<span class="pick"><input id="meQ" placeholder="તમારું નામ લખો" autocomplete="off"><button id="meX" type="button" title="ભૂંસો">✕</button></span></label>
     <div id="meS" class="sugg"></div>
-    <small>Or just tap your name on the tree.</small>
-    <div class="r end"><span style="flex:1"></span><button id="mClose">Close</button></div>`;
+    <small>કે પછી વૃક્ષ પર તમારા નામ પર ટૅપ કરો.</small>
+    <div class="r end"><span style="flex:1"></span><button id="mClose">બંધ કરો</button></div>`;
   const $ = id => document.getElementById(id);
   attachPicker($('meQ'), $('meS'), $('meX'), () => nodes, n => { if (n) setMe(n); });
   findTap = n => setMe(n);
@@ -1428,15 +1519,15 @@ function openFind(x, y) {
   stopGrow(); document.getElementById('relCard').hidden = true;
   const sel = { A: hl?.a || null, B: hl?.b || null };
   const field = (k, label, ph) => `
-    <label class="f">${label}<span class="pick"><input id="f${k}" placeholder="${ph}" autocomplete="off" value="${sel[k] ? esc(sel[k].name) : ''}"><button id="x${k}" type="button" title="Clear">✕</button></span></label>
+    <label class="f">${label}<span class="pick"><input id="f${k}" placeholder="${ph}" autocomplete="off" value="${sel[k] ? esc(sel[k].name) : ''}"><button id="x${k}" type="button" title="ભૂંસો">✕</button></span></label>
     <div id="s${k}" class="sugg"></div>`;
   menu.innerHTML = `
-    <b>🔍 Find a person</b>
-    ${field('A', 'Person', 'Type a name')}
-    ${field('B', 'How is he related to… <span style="font-weight:400">(optional)</span>', 'Second person')}
-    <small>Tip: or just tap two people on the tree.</small>
+    <b>🔍 નામ શોધો</b>
+    ${field('A', 'કોને શોધવા છે?', 'નામ લખો')}
+    ${field('B', 'બીજું નામ <span style="font-weight:400">(બંનેનો સંબંધ જોવો હોય તો)</span>', 'બીજું નામ')}
+    <small>કે પછી વૃક્ષ પર બે નામ પર ટૅપ કરો.</small>
     <div id="fOut"></div>
-    <div class="r end"><button id="fSwap" title="Swap the two people">⇅ Swap</button><span style="flex:1"></span><button id="mClose" class="primary">Done</button></div>`;
+    <div class="r end"><button id="fSwap" title="બંને નામ અદલાબદલી">⇅ અદલાબદલી</button><span style="flex:1"></span><button id="mClose" class="primary">થઈ ગયું</button></div>`;
   const $ = id => document.getElementById(id), out = $('fOut');
   const show = (fly = true) => {
     const A = sel.A || sel.B, B = sel.A ? sel.B : null; // only one filled in (either box) = show that person
@@ -1444,8 +1535,8 @@ function openFind(x, y) {
     if (!A) { hl = null; drawHighlight(); out.innerHTML = ''; return; }
     if (!B || B === A) {
       hl = { a: A }; drawHighlight(); if (fly) flyTo([spot(A)]);
-      out.innerHTML = `<small>${B === A ? 'That’s the same person, pick someone else. ' : ''}Showing <b>${esc(A.name)}</b> and his line back to <b>${esc(root.name)}</b>.</small>
-        <div><button class="me" id="fMe">👤 This is me: show everyone from my view</button></div>`;
+      out.innerHTML = `<small>${B === A ? 'આ એ જ વ્યક્તિ છે, બીજું નામ પસંદ કરો. ' : ''}<b>${esc(A.name)}</b>થી <b>${esc(root.name)}</b> સુધીની પેઢીઓ વૃક્ષ પર દેખાય છે.</small>
+        <div><button class="me" id="fMe">👤 આ હું છું: બધા મારા શું થાય તે બતાવો</button></div>`;
       $('fMe').onclick = () => setMe(A);
       return;
     }
@@ -1479,6 +1570,7 @@ function stopGrow() {
   document.getElementById('growCap').classList.remove('on');
 }
 function grow() {
+  hideDetail();
   stopGrow();
   if (!geo || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   closeMenu(); fit(); if (hl) clearRel();
@@ -1593,8 +1685,8 @@ function sendTree() {
   let people = 0, gens = 0; (function w(n, d) { people++; gens = Math.max(gens, d); n.children.forEach(c => w(c, d + 1)); })(root, 1);
   const title = root.title ?? 'રાદડિયા પરિવાર';
   const text = `🌳 *${title}: આપણું કુટુંબ વૃક્ષ*\n${root.name ? root.name + 'થી ' : ''}આજ સુધીની ${gens} પેઢી, ${people} સભ્યો, એક જ વૃક્ષ પર! 🙏\n\n`
-    + `👤 *Find yourself*: તમારું નામ પસંદ કરો, દરેક વ્યક્તિ તમારા શું થાય તે દેખાશે (કાકા, મોટા બાપા, ભાઈ…)\n`
-    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *Grow*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ`;
+    + `👤 *મારા સંબંધ*: તમારું નામ પસંદ કરો, દરેક વ્યક્તિ તમારા શું થાય તે દેખાશે (કાકા, મોટા બાપા, ભાઈ…)\n`
+    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *ઊગતું જુઓ*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ`;
   if (navigator.share) navigator.share({ title, text, url }).catch(() => {}); // phone: WhatsApp & co.
   else open(`https://wa.me/?text=${encodeURIComponent(`${text}\n\n👉 ${url}`)}`, '_blank'); // computer: WhatsApp Web
 }
@@ -1782,13 +1874,12 @@ addEventListener('pageshow', e => {
 
 let fitW = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== fitW) { fitW = innerWidth; fit(); } });
-const HINT = document.getElementById('hint').innerHTML;
 if (!viewKey) save();
 const editOpenCtx = treeContext();
 syncUndo(); // Draw once after shared data and fonts are ready.
 const shared = viewKey && fetch('/api/share/' + viewKey)
   .then(r => r.ok ? r.json() : Promise.reject())
-  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; return true; })
+  .then(t => { root = clean(t); document.title = (root.title || 'Family Tree') + ' (read-only)'; if (!embed) syncSeen({ [viewKey]: { t: (root.title ?? 'રાદડિયા પરિવાર') || root.name || viewKey, at: Date.now() } }); return true; })
   .catch(() => { root = { ...fresh(), name: 'Link not found' }; return false; });
 const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-secret': editSecret } })
   .then(async r => {
@@ -1807,13 +1898,21 @@ const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-se
     backupSecrets();
     history.replaceState(null, '', '/e/' + editKey); // shows which tree you're editing; the secret stays out of the address bar
     return true;
-  }, () => { history.replaceState(null, '', '/'); return false; })
-if (!viewKey) fetch('/api/me', { cache: 'no-store' }).then(async r => {
+  }, () => { history.replaceState(null, '', '/create'); return false; })
+fetch('/api/me', { cache: 'no-store' }).then(async r => {
   const a = await r.json();
-  if (r.ok) gotAccount(a); else { googleClientId = a.clientId; setLoginBtn(); }
-}).catch(() => {});
+  if (r.ok) gotAccount(a); else { googleClientId = a.clientId; setLoginBtn(); if (!viewKey && googleClientId) showGate(); }
+}).catch(() => {}); // ponytail: offline = no gate; the server still refuses new links without sign-in
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader
+  if (embed && viewKey) setTimeout(grow, 700); // homepage demo: show it growing once
+  if (!localStorage.getItem('coachSeen')) { // one-time hint for first-time visitors; gone after the first tap on the tree
+    const c = document.getElementById('coach');
+    c.innerHTML = viewKey ? '👆 બે નામ પર ટૅપ કરો<small>જુઓ કે એ બંને એકબીજાના શું થાય</small>' : '👆 કોઈ નામ પર ટૅપ કરો<small>નામ બદલો કે દીકરો ઉમેરો</small>';
+    c.hidden = false;
+    const done = () => { c.hidden = true; try { localStorage.setItem('coachSeen', '1'); } catch {} };
+    c.onclick = done; document.getElementById('scroll').addEventListener('pointerdown', done, { once: true });
+  }
   if (!viewKey && !editKey && activeLink.key) checkLatest();
   if (!editKey) return;
   if (ok) return openShare(innerWidth / 2 - 135, 70, `✅ Opened your tree “${esc(editKey)}”. Changes you make here reach family automatically.`);

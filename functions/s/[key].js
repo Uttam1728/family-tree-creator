@@ -3,7 +3,7 @@
 const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 
 export async function onRequestGet({ params, env, request }) {
-  const page = await env.ASSETS.fetch(new URL('/', request.url));
+  const page = await env.ASSETS.fetch(new URL('/create', request.url));
   const key = params.key;
   if (!/^[a-z0-9-]{3,30}$/.test(key)) return page;
   const { value: tree, metadata } = await env.SHARES.getWithMetadata(key, 'json');
