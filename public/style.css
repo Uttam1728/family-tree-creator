@@ -202,3 +202,31 @@ body { --dock: calc(88px + env(safe-area-inset-bottom)); }
 @keyframes birds-flap { from { transform: scaleY(1); } to { transform: scaleY(-.5); } }
 @media (prefers-reduced-motion: reduce) { #birds { display: none; } }
 @media print { #birds { display: none !important; } }
+/* Sky follows the clock (class set in app.js; daytime = the default body gradient) */
+body.sky-morning { background: linear-gradient(#ffd6b0, #fff3e2 55%, #e3f3d0); }
+body.sky-evening { background: linear-gradient(#f4a067, #ffdcb4 55%, #e3f3d0); }
+body.sky-morning header { background: linear-gradient(#ffd6b0ee 60%, #ffd6b000); }
+body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700); }
+/* A leaf or a mango drifts down now and then (decor only) */
+#drops i { position: fixed; z-index: 2; top: 0; width: 16px; pointer-events: none; opacity: 0; animation: drop-fall 34s linear infinite; }
+#drops svg { display: block; width: 100%; }
+#drops i:nth-child(1) { left: 22%; animation-delay: 6s; }
+#drops i:nth-child(2) { left: 64%; animation-delay: 19s; animation-duration: 41s; }
+#drops i:nth-child(3) { left: 44%; width: 14px; animation-delay: 30s; animation-duration: 57s; }
+@keyframes drop-fall {
+  0% { opacity: 0; transform: translate(0, 18vh) rotate(0); }
+  2% { opacity: .9; }
+  10% { transform: translate(28px, 42vh) rotate(160deg); }
+  20% { transform: translate(-14px, 66vh) rotate(320deg); }
+  27% { opacity: .9; }
+  30% { opacity: 0; transform: translate(18px, 82vh) rotate(420deg); }
+  100% { opacity: 0; transform: translate(18px, 82vh) rotate(420deg); }
+}
+@media (prefers-reduced-motion: reduce) { #drops { display: none; } }
+@media print { #drops { display: none !important; } }
+/* Tapped name glows gold for a moment (leaves wiggle instead, see app.js) */
+#svg g.tapped:not([transform]) .lbl { animation: tap-glow 1.2s ease-in-out; }
+@keyframes tap-glow { 35% { fill: #ffd84a; } }
+/* દીકરી tick in the edit box: turns pink when ticked */
+#menu label.girl { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; white-space: nowrap; padding: 2px 8px; border: 1px solid #e3cfb2; border-radius: 999px; background: #fff; }
+#menu label.girl:has(input:checked) { border-color: #d98aa5; background: #fdeef3; color: #8a2f52; }

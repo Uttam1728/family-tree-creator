@@ -23,6 +23,7 @@ const editSecret = decodeURIComponent(location.hash.slice(1)) || (editKey && JSO
 // Shared trees come from other people: keep only plain names/flags/numbers (shape numbers go straight into the SVG).
 const clean = t => {
   const n = { name: String(t?.name ?? ''), leaf: !!t?.leaf, children: (Array.isArray(t?.children) ? t.children : []).map(clean) };
+  if (t?.girl === true) n.girl = true; // દીકરી (rose leaf / rose band); absent = boy
   for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) if (Number.isFinite(t?.[k])) n[k] = t[k];
   for (const k of ['title', 'subtitle']) if (typeof t?.[k] === 'string') n[k] = t[k];
   return n;
@@ -45,7 +46,7 @@ let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.pars
 const treeHistories = new Map();
 const treeContext = () => ({ id: currentTreeId, epoch: treeEpoch });
 const sameTree = ctx => ctx.id === currentTreeId && ctx.epoch === treeEpoch;
-const ser = () => JSON.stringify(root, ['name', 'leaf', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
+const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
 const save = () => viewKey ? true : saveCurrentTree();
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
 const hist = initialTree && localStorage.getItem('familyTree') !== initialTree.tree ? {} : readStored('familyTreeHistory', {});
@@ -381,6 +382,7 @@ function render() {
 
   let s = `<defs>
     <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd16c"/><stop offset=".42" stop-color="#e6f7cf"/><stop offset=".58" stop-color="#ddf2c2"/><stop offset="1" stop-color="#86bb57"/></linearGradient><linearGradient id="lfu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7fdec"/><stop offset="1" stop-color="#dcefc4"/></linearGradient><linearGradient id="lfd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcdc98"/><stop offset="1" stop-color="#cfe6b2"/></linearGradient>
+    <linearGradient id="pku" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4f8"/><stop offset="1" stop-color="#f8d6e2"/></linearGradient><linearGradient id="pkd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0b8cb"/><stop offset="1" stop-color="#f6cdd9"/></linearGradient>
     <radialGradient id="gshadow"><stop offset="0" stop-color="#2d3b1a" stop-opacity=".5"/><stop offset="1" stop-color="#2d3b1a" stop-opacity="0"/></radialGradient>
     ${FOL_DEFS}
     <pattern id="barkp" patternUnits="userSpaceOnUse" width="256" height="256"><image href="${BARK}" width="256" height="256"/></pattern>
@@ -455,7 +457,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const ex2 = P[3][0] - P[2][0], ey2 = P[3][1] - P[2][1];
     c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
     const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
-    wood += `<g data-b="${c.i}"><path d="${ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true })}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
+    const rib = ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true });
+    wood += `<g data-b="${c.i}"><path d="${rib}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
     if (buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
       const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
       for (let k = 1; k < steps; k++) {
@@ -490,7 +493,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     // name rides along the branch; path reversed where it heads left so text is never upside down
     const fwd = dbez(P, 0.68)[0] >= 0, Q = fwd ? P : [...P].reverse();
     defs += `<path id="b${c.i}" d="M${Q[0]} C${Q[1]} ${Q[2]} ${Q[3]}"/>`;
-    names += `<g data-i="${c.i}"><text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="#2a1608" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}</g>`;
+    // દીકરી's branch: a rose band behind her name (sized and placed in placeBands once names have settled)
+    names += `<g data-i="${c.i}">${c.girl ? `<use class="band" href="#b${c.i}" fill="none" stroke="#d9779a" stroke-opacity=".9" stroke-linecap="round" visibility="hidden"/>` : ''}<text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="${c.girl ? '#7a1f45' : '#2a1608'}" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}</g>`;
   }));
   // Smaller families: invisible guide lines through the empty parts of the crown, for extra leaves to fill it.
   // No wood is drawn there: a branch without a name would look like a missing person.
@@ -563,15 +567,16 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     if (n.d === 0 || !n.leaf) return;
     const noText = live && !liveKeep.has(n); // while dragging, other leaves keep their shape but skip text (fast)
     const la = n.la ?? n.a, [lx, ly] = at(n, LEAF / 2, la), fs = Math.min(16, 130 / Math.max(n.name.length + (me ? (n === me ? 5 : relation(n, me).word.length + 3) * 0.8 : 0), 1)) // shrinks only for long names so they stay inside the leaf;
+    const g = n.girl; // દીકરી = the same leaf in rose
     s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-la / DEG}) scale(${LEAF_S})">
       <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(la) * 2.5 - Math.sin(la) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(la) * 2.5 + Math.cos(la) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
       <path d="M-60 0 L-46 0" stroke="#6b4a22" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-      <path d="M-46 0 C-30 -19 10 -24 52 -3 Q2 -4 -46 0Z" fill="url(#lfu)"/>
-      <path d="M-46 0 Q2 -4 52 -3 C16 18 -28 17 -46 0Z" fill="url(#lfd)"/>
-      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="#4f8a2f" stroke-opacity=".8" stroke-width="1"/>
-      <path d="M-46 0 Q2 -4 52 -3" stroke="#5f9a3c" stroke-width="1.6" fill="none"/>
-      <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="#7fb257" stroke-opacity=".5" stroke-width=".8" fill="none"/>
-      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(la) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="#1d3d10" stroke="#e8f7d2" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}${tag(n, true)}</text>`}</g>`;
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 Q2 -4 -46 0Z" fill="url(#${g ? 'pku' : 'lfu'})"/>
+      <path d="M-46 0 Q2 -4 52 -3 C16 18 -28 17 -46 0Z" fill="url(#${g ? 'pkd' : 'lfd'})"/>
+      <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="${g ? '#c76a8a' : '#4f8a2f'}" stroke-opacity=".8" stroke-width="1"/>
+      <path d="M-46 0 Q2 -4 52 -3" stroke="${g ? '#d47a98' : '#5f9a3c'}" stroke-width="1.6" fill="none"/>
+      <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="${g ? '#e3a1b8' : '#7fb257'}" stroke-opacity=".5" stroke-width=".8" fill="none"/>
+      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(la) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${g ? '#6e1f3e' : '#1d3d10'}" stroke="${g ? '#fff0f5' : '#e8f7d2'}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}${tag(n, true)}</text>`}</g>`;
   });
   // ancestors written up the trunk, eldest at the bottom
   trunk.forEach((n, k) => {
@@ -599,6 +604,13 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   }
   declutter();
   for (const t of svg.querySelectorAll('text.tag')) t.firstChild.setAttribute('startOffset', t.previousElementSibling.firstChild.getAttribute('startOffset')); // "view as me" line sits under its name
+  for (const u of svg.querySelectorAll('use.band')) { // girl's band: just under her name's length, centred on it (startOffset is in px by now)
+    const t = u.nextElementSibling, fs = parseFloat(t.getAttribute('font-size')), cap = fs * 1.45; // band height follows the (final) name size
+    const w = Math.max(1, t.getComputedTextLength() + fs * 0.6 - cap); // round caps add half the height at each end
+    u.setAttribute('stroke-width', cap.toFixed(1));
+    u.setAttribute('stroke-dasharray', `${w.toFixed(1)} 99999`); u.setAttribute('stroke-dashoffset', (w / 2 - parseFloat(t.firstChild.getAttribute('startOffset'))).toFixed(1));
+    u.removeAttribute('visibility');
+  }
   if (!live) paintFoliage(foliageCache.scene, ox, oy);
   // keep the view still when the drawing's extents change (e.g. a branch dragged outward)
   if (prevO) { tx -= (ox - prevO[0]) * z; ty -= (oy - prevO[1]) * z; applyZoom(); }
@@ -657,31 +669,33 @@ function openMenu(n, x, y) {
   const sibs = oldParent ? oldParent.children : []; // eldest first = leftmost branch
   const shaped = ['ox', 'oy', 'bx', 'by', 'lt'].some(k => k in n);
   menu.innerHTML = `
-    <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · ${esc(oldParent.name || '?')}નો દીકરો</small>` : ''}</b>
+    <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · ${childOf(n)}</small>` : ''}</b>
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
-    <div id="mSons" class="f">Sons${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
+    ${n !== root ? `<label class="r girl"><input id="mGirl" type="checkbox" ${n.girl ? 'checked' : ''}> દીકરી (girl)</label>` : ''}
+    <div id="mSons" class="f">Children${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
       <div id="mKids"></div>
-      <button id="mAdd" type="button" style="align-self:flex-start">+ Add a son</button></div>
-    ${sibs.length > 1 ? `<div class="f">Birth order<span class="r" style="font-weight:400"><select id="mOrder" style="flex:none">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' · eldest' : ''}</option>`).join('')}</select><small>of ${sibs.length} brothers (eldest is on the left)</small></span></div>` : ''}
+      <button id="mAdd" type="button" style="align-self:flex-start">+ Add a child</button></div>
+    ${sibs.length > 1 ? `<div class="f">Birth order<span class="r" style="font-weight:400"><select id="mOrder" style="flex:none">${sibs.map((_, k) => `<option value="${k}"${sibs[k] === n ? ' selected' : ''}>${k + 1}${k === 0 ? ' · eldest' : ''}</option>`).join('')}</select><small>of ${sibs.length} children (eldest is on the left)</small></span></div>` : ''}
     ${targets.length || canLeaf || n !== root || shaped ? `<details><summary>More options</summary><div class="more" style="align-items:stretch">
       ${targets.length ? `<label class="f">Move him under a different father <span style="font-weight:400">(now: ${esc(oldParent.name || '?')})</span><span class="pick"><input id="mMoveQ" placeholder="Type the new father's name" autocomplete="off"><button id="mMoveX" type="button" title="Clear">✕</button></span></label><div id="mMoveS" class="sugg"></div>` : ''}
-      ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${isLeaf ? 'checked' : ''}> 🍃 Show as a leaf (youngest generation, no sons)</label>` : ''}
+      ${canLeaf ? `<label class="r"><input id="mLeaf" type="checkbox" ${isLeaf ? 'checked' : ''}> 🍃 Show as a leaf (youngest generation, no children)</label>` : ''}
       ${shaped ? '<button id="mShape" type="button" style="align-self:flex-start">↺ Undo my bending of this branch</button>' : ''}
       ${n !== root && n.children.length ? '<button id="mSplit" type="button" style="align-self:flex-start">🌱 Make a separate tree from here</button>' : ''}
       ${n !== root ? '<button id="mDel" type="button" style="align-self:flex-start">🗑 Remove him and everyone below</button>' : ''}
     </div></details>` : ''}
     <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
   const $ = id => document.getElementById(id), kids = $('mKids');
-  const addBox = () => { // one tap = one more son's name box (✕ removes it again)
-    kids.insertAdjacentHTML('beforeend', `<span class="pick"><input placeholder="Son's name"><button type="button" title="Remove">✕</button></span>`);
+  const addBox = () => { // one tap = one more child's name box (tick = girl, ✕ removes it again)
+    kids.insertAdjacentHTML('beforeend', `<span class="pick"><input placeholder="Child's name"><label class="girl"><input type="checkbox"> દીકરી</label><button type="button" title="Remove">✕</button></span>`);
     const row = kids.lastElementChild; row.querySelector('button').onclick = () => row.remove();
-    if ($('mLeaf')) $('mLeaf').checked = false; // a person with sons is a branch, not a leaf
+    if ($('mLeaf')) $('mLeaf').checked = false; // a person with children is a branch, not a leaf
     row.querySelector('input').focus();
   };
   const save = () => {
     n.name = $('mName').value.trim();
-    const names = [...kids.querySelectorAll('input')].map(i => i.value.trim()).filter(Boolean);
-    if (names.length) { n.leaf = false; names.forEach(name => n.children.push({ ...fresh(), name, leaf: true })); } // new sons are the youngest generation: leaves
+    if ($('mGirl')) { if ($('mGirl').checked) n.girl = true; else delete n.girl; }
+    const kidsIn = [...kids.querySelectorAll('.pick')].map(r => ({ name: r.querySelector('input').value.trim(), girl: r.querySelector('[type=checkbox]').checked })).filter(k => k.name);
+    if (kidsIn.length) { n.leaf = false; kidsIn.forEach(k => n.children.push({ ...fresh(), name: k.name, leaf: true, ...(k.girl && { girl: true }) })); } // new children are the youngest generation: leaves
     else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
     if ($('mOrder')) { const k = +$('mOrder').value; if (sibs[k] !== n) { sibs.splice(sibs.indexOf(n), 1); sibs.splice(k, 0, n); } } // branches swap sides to match
     if (moveTo) {
@@ -697,7 +711,7 @@ function openMenu(n, x, y) {
   if ($('mMoveQ')) attachPicker($('mMoveQ'), $('mMoveS'), $('mMoveX'), () => targets, p => { moveTo = p; });
   if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
   if ($('mSplit')) $('mSplit').onclick = () => { // a copy of his branch as its own tree; this tree stays as it is
-    const plain = t => ({ name: t.name, leaf: t.leaf, children: t.children.map(plain) }); // hand bends don't fit the new layout
+    const plain = t => ({ name: t.name, leaf: t.leaf, ...(t.girl && { girl: true }), children: t.children.map(plain) }); // hand bends don't fit the new layout
     let tree = plain(n);
     for (let p = n.par; p; p = p.par) tree = { name: p.name, leaf: false, children: [tree] }; // his ancestors go up the trunk
     tree.title = `${n.name || '?'} પરિવાર`; tree.subtitle = root.title ?? 'રાદડિયા પરિવાર';
@@ -717,7 +731,7 @@ function openMenu(n, x, y) {
     if (e.key === 'Escape') return closeMenu();
     if (e.key !== 'Enter' || e.target.id === 'mMoveQ') return;
     e.preventDefault();
-    if (kids.contains(e.target) && e.target.value.trim()) return addBox();
+    if (kids.contains(e.target) && e.target.type !== 'checkbox' && e.target.value.trim()) return addBox();
     save();
   };
   showMenu(x, y);
@@ -1231,6 +1245,7 @@ function activateTree(e) {
   if (!g || dragMoved) return;
   if (e.type === 'click') e.stopPropagation();
   const n = nodes[+g.dataset.i];
+  tapFx(g);
   if (menu.dataset.mode === 'find' && menu.style.display !== 'none') return findTap(n); // Find open: tap = pick
   const now = performance.now();
   if (meNode() === n) {
@@ -1244,6 +1259,23 @@ function activateTree(e) {
   openMenu(n, e.clientX, e.clientY);
 }
 svg.addEventListener('click', activateTree);
+// A tapped leaf wiggles on its stem (SMIL, additive to its own transform; CSS would replace it); names glow (style.css)
+function tapFx(g) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (g.getAttribute('transform')) {
+    g.querySelector('animateTransform')?.remove();
+    g.insertAdjacentHTML('beforeend', `<animateTransform attributeName="transform" type="rotate" additive="sum" begin="indefinite" dur="1.4s" values="${[0, 6, -4, 2, 0].map(a => a + ' ' + (g.dataset.pivot || '-60 0')).join(';')}" calcMode="spline" keySplines=".4 0 .6 1;.4 0 .6 1;.4 0 .6 1;.4 0 .6 1"/>`);
+    g.lastChild.beginElement();
+  } else { g.classList.remove('tapped'); void g.getBBox(); g.classList.add('tapped'); setTimeout(() => g.classList.remove("tapped"), 1300); }
+}
+// Sky follows the time of day: peach morning, orange evening, blue the rest (night was too dull)
+function setSky() {
+  const d = new Date(), h = d.getHours() + d.getMinutes() / 60;
+  document.body.classList.remove('sky-morning', 'sky-evening');
+  const k = h >= 5.5 && h < 8.5 ? 'morning' : h >= 17.5 && h < 19.5 ? 'evening' : '';
+  if (k) document.body.classList.add('sky-' + k);
+}
+setSky(); setInterval(setSky, 600000);
 scroller.addEventListener('pointerup', e => {
   if (e.pointerType !== 'touch' || dragMoved || pinch) return;
   lastTouchActivation = { x: e.clientX, y: e.clientY, at: performance.now() };
@@ -1454,7 +1486,8 @@ function drawHighlight() {
   g.innerHTML = mine + (d ? `<path d="${d}" stroke="#ffd84a" stroke-width="18" stroke-opacity=".6" fill="none" stroke-linecap="round"/><path d="${d}" stroke="#fffbe0" stroke-width="5" fill="none" stroke-linecap="round"/>` : '')
     + ring(hl.a, '#ffb300') + (hl.b ? ring(hl.b, '#ffb300') + (hl.lca !== hl.a && hl.lca !== hl.b ? ring(hl.lca, '#e0533d') : '') : '');
 }
-// What A is to B, in the words the family uses. Everyone is male; brothers are listed eldest first, and a whole
+const childOf = n => `${esc(n.par.name || '?')}${n.girl ? 'ની દીકરી' : 'નો દીકરો'}`;
+// What A is to B, in the words the family uses. Girls (n.girl) get their own words and take "ની"; otherwise brothers are listed eldest first, and a whole
 // family line is senior or junior by the brother it comes from (leftmost line = elder), so distant ભાઈ/કાકા get it too.
 // Returns the word + whether it takes "ના" (respected elders: કાકા, દાદા…) or "નો" (ભાઈ, ભત્રીજો…).
 function relation(A, B) {
@@ -1464,6 +1497,12 @@ function relation(A, B) {
   // where the two lines split: the brothers they come from, eldest first = senior line
   const elderLine = a > 0 && b > 0 && lca.children.indexOf(upA[a - 1]) < lca.children.indexOf(upB[b - 1]);
   let word, elderTerm = false;
+  if (A.girl && a > 0) { // a daughter (girls are leaves here, so never someone's forefather)
+    word = b === 0 ? [, 'દીકરી', 'પૌત્રી', 'પ્રપૌત્રી'][a] || `${a} પેઢી નીચેની વંશજ`
+      : g === 0 ? (elderLine ? 'મોટી બહેન' : 'નાની બહેન') : g > 0 ? (g === 1 ? 'ફઈ' : `${g - 1} પેઢી ઉપરનાં ફઈ`)
+      : [, 'ભત્રીજી', 'પૌત્રી', 'પ્રપૌત્રી'][-g] || `${-g} પેઢી નીચેની વંશજ`;
+    return { lca, a, b, g, word, of: 'ની' };
+  }
   if (a === 0) { word = [, 'પિતા', 'દાદા', 'પરદાદા'][b] || `${b} પેઢી ઉપરના દાદા`; elderTerm = true; }           // B's own forefather
   else if (b === 0) word = [, 'દીકરો', 'પૌત્ર', 'પ્રપૌત્ર'][a] || `${a} પેઢી નીચેનો વંશજ`;                       // B's own descendant
   else if (g === 0) { word = elderLine ? 'મોટા ભાઈ' : 'નાનો ભાઈ'; elderTerm = elderLine; }                    // same generation
@@ -1485,7 +1524,7 @@ function tapPerson(n) {
   if (hl && !hl.b && hl.a === n) return clearRel(); // tapping him again = deselect
   if (!hl || hl.b) {
     hl = { a: n };
-    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· ${esc(n.par.name)}નો દીકરો</small>` : ''}</div><small>👆 હવે બીજા કોઈ નામ પર ટૅપ કરો, બંનેનો સંબંધ દેખાશે</small>
+    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· ${childOf(n)}</small>` : ''}</div><small>👆 હવે બીજા કોઈ નામ પર ટૅપ કરો, બંનેનો સંબંધ દેખાશે</small>
       <div><button class="me" onclick="setMe(hl.a)">👤 આ હું છું: બધા મારા શું થાય તે બતાવો</button></div>`;
   } else {
     const { r, html } = relationHTML(hl.a, n);
@@ -1523,7 +1562,7 @@ function attachPicker(inp, list, clearBtn, pool, onPick) {
     onPick(null); sync();
     const q = loose(inp.value.trim());
     const hits = q ? pool().filter(n => loose(n.name).includes(q)).slice(0, 8) : [];
-    list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(નામ નથી)')}${n.par ? `<small> · ${esc(n.par.name || '?')}નો દીકરો</small>` : ''}</button>`).join('')
+    list.innerHTML = hits.map(n => `<button type="button" data-p="${n.i}">${esc(n.name || '(નામ નથી)')}${n.par ? `<small> · ${childOf(n)}</small>` : ''}</button>`).join('')
       || (q ? '<small>આ નામનું કોઈ નથી</small>' : '');
     list.querySelectorAll('button').forEach(b => b.onclick = () => { const n = nodes[+b.dataset.p]; inp.value = n.name; list.innerHTML = ''; sync(); onPick(n); });
   };
@@ -1947,7 +1986,7 @@ Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   if (!viewKey && !editKey && new URLSearchParams(location.search).has('new')) { history.replaceState(null, '', '/create'); openNewTree(...menuAt()); } // homepage "+ new tree"
   if (!localStorage.getItem('coachSeen')) { // one-time hint for first-time visitors; gone after the first tap on the tree
     const c = document.getElementById('coach');
-    c.innerHTML = viewKey ? '👆 બે નામ પર ટૅપ કરો<small>જુઓ કે એ બંને એકબીજાના શું થાય</small>' : '👆 કોઈ નામ પર ટૅપ કરો<small>નામ બદલો કે દીકરો ઉમેરો</small>';
+    c.innerHTML = viewKey ? '👆 બે નામ પર ટૅપ કરો<small>જુઓ કે એ બંને એકબીજાના શું થાય</small>' : '👆 કોઈ નામ પર ટૅપ કરો<small>નામ બદલો કે બાળક ઉમેરો</small>';
     c.hidden = false;
     const done = () => { c.hidden = true; try { localStorage.setItem('coachSeen', '1'); } catch {} };
     c.onclick = done; document.getElementById('scroll').addEventListener('pointerdown', done, { once: true });
