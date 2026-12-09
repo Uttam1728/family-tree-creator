@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="gu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Admin · પરિવાર વૃક્ષ</title>
+<link rel="icon" href="/icon-192.png">
+<style>
+  :root { --brown: #6b3e1e; --ink: #4a2c12; --soft: #8a6a4a; --green: #2f6b1f; --leaf: #e8f5dc; --paper: #fffdf8; --line: #e8d9c2; }
+  * { box-sizing: border-box; } [hidden] { display: none !important; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, sans-serif; color: var(--ink); background: linear-gradient(#bfe3ff, #f6fbef 420px); min-height: 100vh; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  .who { font-size: 13px; color: var(--soft); } .who button { font: inherit; color: var(--green); background: none; border: 0; text-decoration: underline; cursor: pointer; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; font: 700 14px system-ui, sans-serif; padding: 9px 16px; border-radius: 999px; border: 1.5px solid #c9ad8c;
+    background: var(--paper); color: var(--ink); text-decoration: none; cursor: pointer; }
+  .btn.primary { background: var(--brown); border-color: var(--brown); color: #fff; }
+  .btn.sm { padding: 5px 12px; font-size: 13px; } .btn.del { color: #a33; border-color: #e2b8b8; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 26px; line-height: 1.2; } .stat small { color: var(--soft); }
+  .box { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 10px 12px; border-top: 1px solid #f0e4d2; vertical-align: middle; }
+  th { border-top: 0; font-size: 12px; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; background: #fbf5ea; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; } th.n { text-align: right; }
+  td b { display: block; } td small { color: var(--soft); }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .note { font-size: 13px; color: var(--soft); margin: 10px 2px; }
+  .center { min-height: 80vh; display: grid; place-items: center; text-align: center; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 22px; padding: 26px 22px; max-width: 380px; }
+  .card h2 { margin: 6px 0; } .card p { color: var(--soft); margin: 0 0 16px; }
+  #gBtn { display: flex; justify-content: center; min-height: 44px; } #err { display: block; color: #a33; min-height: 20px; margin-top: 8px; font-size: 13px; }
+  @media (max-width: 700px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    thead { display: none; } tr { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 10px 12px; border-top: 1px solid #f0e4d2; }
+    td { border: 0; padding: 0; } td.n { text-align: left; font-size: 13px; color: var(--soft); } td.n::before { content: attr(data-l) ': '; }
+    td:first-child { grid-column: 1 / -1; } td.acts-td { grid-column: 1 / -1; padding-top: 6px; } .acts { justify-content: flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="center" id="gate" hidden>
+  <div class="card">
+    <div style="font-size:44px">🔐</div>
+    <h2>Admin</h2>
+    <p id="gateMsg">Sign in with the admin Google account.</p>
+    <div id="gBtn"></div><small id="err" role="status"></small>
+    <p style="margin:14px 0 0"><a href="/">← Home</a></p>
+  </div>
+</div>
+
+<main id="app" hidden>
+  <header>
+    <h1>🌳 Admin</h1>
+    <span class="who" id="who"></span>
+    <a class="btn primary" href="/create?new">＋ New tree</a>
+  </header>
+  <div class="stats">
+    <div class="stat"><b id="sTrees">0</b><small>Trees</small></div>
+    <div class="stat"><b id="sPeople">0</b><small>People in all trees</small></div>
+    <div class="stat"><b id="sToday">0</b><small>Views today</small></div>
+    <div class="stat"><b id="sTotal">0</b><small>Views, all time</small></div>
+  </div>
+  <div class="box">
+    <table>
+      <thead><tr><th>Tree</th><th class="n">People</th><th class="n">Last saved</th><th class="n">Today</th><th class="n">7 days</th><th class="n">Total</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="note" id="note">Views = devices that opened the link (each device once a day; link-preview bots and the homepage demo not counted).</p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const when = t => t ? new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+let me = null;
+
+async function load() {
+  const r = await fetch('/api/me', { cache: 'no-store' }).catch(() => null);
+  const a = r ? await r.json().catch(() => ({})) : {};
+  if (!r?.ok) return gate(a.clientId, 'Sign in with the admin Google account.');
+  me = a;
+  if (!a.admin) return gate(null, `${esc(a.email)} is not the admin. This account can only view family trees.<br><br><button class="btn" id="out2">Sign out</button>`);
+  $('gate').hidden = true; $('app').hidden = false;
+  $('who').innerHTML = `${esc(a.email)} · <button id="out1">Sign out</button>`;
+  $('out1').onclick = signOut;
+  const d = await (await fetch('/api/admin', { cache: 'no-store' })).json();
+  const sum = f => d.trees.reduce((s, t) => s + t[f], 0);
+  $('sTrees').textContent = d.trees.length; $('sPeople').textContent = sum('people');
+  $('sToday').textContent = d.views ? sum('today') : '—'; $('sTotal').textContent = d.views ? sum('total') : '—';
+  if (!d.views) $('note').textContent = 'View counts are off: the D1 database is not set up yet (see schema.sql).';
+  $('rows').innerHTML = d.trees.map(t => `<tr>
+    <td><b>${esc(t.title || 'નામ વગરનું વૃક્ષ')}</b><small>${esc(t.subtitle)}${t.subtitle ? ' · ' : ''}/s/${esc(t.key)}</small></td>
+    <td class="n" data-l="People">${t.people} · ${t.gens} gen</td><td class="n" data-l="Saved">${when(t.savedAt)}</td>
+    <td class="n" data-l="Today">${t.today}</td><td class="n" data-l="7 days">${t.week}</td><td class="n" data-l="Total">${t.total}</td>
+    <td class="acts-td"><div class="acts">
+      <a class="btn sm" href="/s/${esc(t.key)}" target="_blank">Open</a>
+      <button class="btn sm" data-edit="${esc(t.key)}">Edit</button>
+      <button class="btn sm" data-copy="${esc(t.key)}">Copy link</button>
+      <button class="btn sm del" data-del="${esc(t.key)}">Delete</button>
+    </div></td></tr>`).join('') || '<tr><td colspan="7" style="text-align:center;padding:30px">No trees yet. Tap “＋ New tree”.</td></tr>';
+}
+
+$('rows').onclick = async e => {
+  const c = e.target.closest('[data-copy]'), del = e.target.closest('[data-del]'), ed = e.target.closest('[data-edit]');
+  if (ed) edit(ed.dataset.edit, ed);
+  if (c) { await navigator.clipboard.writeText(location.origin + '/s/' + c.dataset.copy).catch(() => {}); c.textContent = 'Copied ✓'; setTimeout(() => c.textContent = 'Copy link', 1500); }
+  if (del) {
+    const k = del.dataset.del;
+    if (!confirm(`Delete “${k}” for everyone? The link will stop working. This can't be undone.`)) return;
+    const r = await fetch('/api/share/' + k, { method: 'DELETE' });
+    if (r.ok) load(); else alert((await r.json().catch(() => ({}))).error || 'Could not delete');
+  }
+};
+
+// Edit: open the tree in the editor with its secret. A tree made before admin (no secret in this account) is taken over first:
+// a new secret becomes its owner (the link and the tree stay the same) and is kept in this account, so it opens on any device.
+async function edit(k, btn) {
+  let secret = me.secrets[k];
+  if (!secret) {
+    btn.textContent = 'Opening…';
+    secret = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join('');
+    const tree = await (await fetch('/api/share/' + k, { cache: 'no-store' })).text();
+    const r = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: k, tree, secret, claim: true, force: true }) });
+    if (!r.ok) { btn.textContent = 'Edit'; return alert((await r.json().catch(() => ({}))).error || 'Could not open this tree'); }
+    const a = await fetch('/api/me', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ secrets: { [k]: secret } }) });
+    if (a.ok) me = await a.json();
+  }
+  location.href = `/e/${k}#${encodeURIComponent(secret)}`;
+}
+
+function gate(clientId, msg) {
+  $('app').hidden = true; $('gate').hidden = false; $('gateMsg').innerHTML = msg; $('gBtn').innerHTML = '';
+  $('out2')?.addEventListener('click', signOut);
+  if (!clientId) return;
+  const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
+  s.onload = () => {
+    google.accounts.id.initialize({ client_id: clientId, callback: async ({ credential }) => {
+      $('err').textContent = 'Signing in…';
+      const r = await fetch('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }).catch(() => null);
+      if (r?.ok) { $('err').textContent = ''; load(); } else $('err').textContent = 'Sign-in failed. Please try again.';
+    } });
+    google.accounts.id.renderButton($('gBtn'), { theme: 'filled_blue', size: 'large', text: 'signin_with', shape: 'pill' });
+  };
+  s.onerror = () => { $('err').textContent = 'Could not load Google sign-in (no internet?).'; };
+  document.head.append(s);
+}
+async function signOut() { await fetch('/api/me', { method: 'DELETE' }).catch(() => {}); window.google?.accounts.id.disableAutoSelect(); location.reload(); }
+load();
+</script>
+</body>
+</html>

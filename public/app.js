@@ -1,6 +1,11 @@
 // Fan geometry: branches spread from the trunk top, from A0° (left, a bit below horizon) over the top to A1° (right).
 const R0 = 200, RING = 110, LEAF_S = 1.2, LEAF = 92 * LEAF_S, A0 = 200, A1 = -20, DEG = Math.PI / 180;
 const fresh = () => ({ name: '', leaf: false, children: [] });
+// Photo + age. person.ph = photo id (R2, /api/photo/<id>); person.born = birth year, worked out from the age the admin types, so the age grows by itself.
+const PH = /^[a-z0-9]{10}$/, photoURL = ph => `/api/photo/${ph}`, thisYear = new Date().getFullYear();
+const ageOf = n => n.born ? thisYear - n.born : null;
+const photoSVG = (ph, r, ring) => `<circle r="${r}" fill="#d8c3a5"/><image href="${photoURL(ph)}" x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#phc)"/><circle r="${r}" fill="none" stroke="${ring}" stroke-width="2.5"/>`;
+const guNum = x => String(x).replace(/\d/g, d => '૦૧૨૩૪૫૬૭૮૯'[d]);
 // A small fictional family for first visits and the Sample tree button.
 const SAMPLE = {"name":"હરિબાપા","leaf":false,"children":[{"name":"રમેશભાઈ","leaf":false,"children":[{"name":"મહેશભાઈ","leaf":false,"children":[{"name":"નિરવ","leaf":false,"children":[{"name":"કૃશ","leaf":true,"children":[]}]},{"name":"આરવ","leaf":false,"children":[{"name":"વેદ","leaf":true,"children":[]}]}]},{"name":"સુરેશભાઈ","leaf":false,"children":[{"name":"જય","leaf":false,"children":[{"name":"અંશ","leaf":true,"children":[]}]},{"name":"દેવ","leaf":false,"children":[{"name":"નીલ","leaf":true,"children":[]}]}]},{"name":"દિનેશભાઈ","leaf":false,"children":[{"name":"યશ","leaf":false,"children":[{"name":"ઓમ","leaf":true,"children":[]}]},{"name":"ધ્રુવ","leaf":false,"children":[{"name":"ઈશાન","leaf":true,"children":[]}]}]}]}],"title":"મારો પરિવાર","subtitle":"Sample family"};
 const sample = () => structuredClone(SAMPLE);
@@ -24,6 +29,8 @@ const editSecret = decodeURIComponent(location.hash.slice(1)) || (editKey && JSO
 const clean = t => {
   const n = { name: String(t?.name ?? ''), leaf: !!t?.leaf, children: (Array.isArray(t?.children) ? t.children : []).map(clean) };
   if (t?.girl === true) n.girl = true; // દીકરી (rose leaf / rose band); absent = boy
+  if (Number.isInteger(t?.born) && t.born > 1800 && t.born <= thisYear) n.born = t.born;
+  if (PH.test(t?.ph)) n.ph = t.ph;
   for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) if (Number.isFinite(t?.[k])) n[k] = t[k];
   for (const k of ['title', 'subtitle']) if (typeof t?.[k] === 'string') n[k] = t[k];
   return n;
@@ -42,11 +49,11 @@ const noLink = () => ({ key: '', saved: '', base: 0 });
 let activeLink = initialTree ? { ...noLink(), ...initialTree.link } : {
   key: localStorage.getItem('shareKey') || '', saved: localStorage.getItem('shareSaved') || '', base: localStorage.getItem('shareBase') || 0
 };
-let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.parse(initialTree.tree)) : readStored('familyTree', null) || sample();
+let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.parse(initialTree.tree)) : readStored('familyTree', null) || fresh(); // trees are made by the admin: start empty, not with the sample
 const treeHistories = new Map();
 const treeContext = () => ({ id: currentTreeId, epoch: treeEpoch });
 const sameTree = ctx => ctx.id === currentTreeId && ctx.epoch === treeEpoch;
-const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
+const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'born', 'ph', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
 const save = () => viewKey ? true : saveCurrentTree();
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
 const hist = initialTree && localStorage.getItem('familyTree') !== initialTree.tree ? {} : readStored('familyTreeHistory', {});
@@ -561,12 +568,12 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   }
   if (buildFoliage) foliageCache = { key: folKey, scene: fol.concat(inner, sprouts, ends), branchSeeds };
   // Repeating SVG bark textures stall Android GPU rasterisation on wide pinch-outs.
-  s += `<defs>${defs}</defs><g fill="${live || androidZoom ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
+  s += `<defs>${defs}<clipPath id="phc" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs><g fill="${live || androidZoom ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
   fan.forEach(n => {
     if (n.d === 0 || !n.leaf) return;
     const noText = live && !liveKeep.has(n); // while dragging, other leaves keep their shape but skip text (fast)
-    const la = n.la ?? n.a, [lx, ly] = at(n, LEAF / 2, la), fs = Math.min(16, 130 / Math.max(n.name.length + (me ? (n === me ? 5 : relation(n, me).word.length + 3) * 0.8 : 0), 1)) // shrinks only for long names so they stay inside the leaf;
+    const la = n.la ?? n.a, [lx, ly] = at(n, LEAF / 2, la), ph = n.ph, fs = Math.min(ph ? 13 : 16, (ph ? 85 : 130) / Math.max(n.name.length + (me ? (n === me ? 5 : relation(n, me).word.length + 3) * 0.8 : 0), 1)) // shrinks only for long names so they stay inside the leaf;
     const g = n.girl; // દીકરી = the same leaf in rose
     s += `<g data-i="${n.i}" transform="translate(${lx} ${ly}) rotate(${-la / DEG}) scale(${LEAF_S})">
       <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" transform="translate(${((Math.cos(la) * 2.5 - Math.sin(la) * 3.5) / LEAF_S).toFixed(2)} ${((Math.sin(la) * 2.5 + Math.cos(la) * 3.5) / LEAF_S).toFixed(2)})" fill="#000" fill-opacity=".16"/>
@@ -576,11 +583,12 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       <path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="${g ? '#c76a8a' : '#4f8a2f'}" stroke-opacity=".8" stroke-width="1"/>
       <path d="M-46 0 Q2 -4 52 -3" stroke="${g ? '#d47a98' : '#5f9a3c'}" stroke-width="1.6" fill="none"/>
       <path d="M-32 -1 q7 -5 13 -12 M-32 -1 q7 4 12 10 M-16 -2 q8 -6 15 -14 M-16 -2 q8 5 14 12 M0 -3 q8 -6 14 -13 M0 -3 q8 5 13 11 M16 -3 q7 -5 12 -11 M16 -3 q7 4 11 9 M31 -3 q5 -4 9 -7 M31 -3 q5 3 8 6" stroke="${g ? '#e3a1b8' : '#7fb257'}" stroke-opacity=".5" stroke-width=".8" fill="none"/>
-      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(la) < -1e-9 ? 180 : 0})" text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${g ? '#6e1f3e' : '#1d3d10'}" stroke="${g ? '#fff0f5' : '#e8f7d2'}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}${tag(n, true)}</text>`}</g>`;
+      ${ph ? `<g transform="translate(-30 -1) rotate(${la / DEG})">${photoSVG(ph, 15, g ? '#fff0f5' : '#e8f7d2')}</g>` : ''}
+      ${noText ? '' : `<text class="lbl" transform="rotate(${Math.cos(la) < -1e-9 ? 180 : 0})"${ph ? ` x="${Math.cos(la) < -1e-9 ? -12 : 12}"` : ''} text-anchor="middle" dominant-baseline="central" font-size="${fs}" font-weight="700" fill="${g ? '#6e1f3e' : '#1d3d10'}" stroke="${g ? '#fff0f5' : '#e8f7d2'}" stroke-width="4" stroke-linejoin="round" paint-order="stroke">${label(n)}${tag(n, true)}</text>`}</g>`;
   });
   // ancestors written up the trunk, eldest at the bottom
   trunk.forEach((n, k) => {
-    s += `<g data-i="${n.i}"><text class="lbl" x="0" y="${32 + (trunk.length - 1 - k) * 34}" text-anchor="middle" dominant-baseline="central" font-size="18" font-weight="700" fill="#fff3dc" stroke="#2e1a0b" stroke-width="4" paint-order="stroke">${n.name ? esc(n.name) : '(tap to name)'}${tag(n)}</text></g>`;
+    s += `<g data-i="${n.i}">${n.ph ? `<g class="tph">${photoSVG(n.ph, 15, '#fff3dc')}</g>` : ''}<text class="lbl" x="0" y="${32 + (trunk.length - 1 - k) * 34}" text-anchor="middle" dominant-baseline="central" font-size="18" font-weight="700" fill="#fff3dc" stroke="#2e1a0b" stroke-width="4" paint-order="stroke">${n.name ? esc(n.name) : '(tap to name)'}${tag(n)}</text></g>`;
   });
   // family title in the top-left sky (click to edit)
   const title = root.title ?? 'રાદડિયા પરિવાર', subtitle = root.subtitle ?? 'Radadiya Parivar';
@@ -593,6 +601,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = s;
+  for (const p of svg.querySelectorAll('.tph')) { const b = p.nextElementSibling.getBBox(); p.setAttribute('transform', `translate(${b.x - 20} ${b.y + b.height / 2})`); } // trunk photo just left of the name
   // Text on a curve is cut off where the curve ends: measure each branch name and slide (or shrink) it to fit fully.
   for (const tp of svg.querySelectorAll('text:not(.tag) > textPath')) {
     const t = tp.parentElement, path = document.getElementById(tp.getAttribute('href').slice(1));
@@ -661,6 +670,17 @@ new ResizeObserver(() => {
   const top = parseFloat(menu.style.top) || 8;
   if (top + menu.offsetHeight > innerHeight - 8) menu.style.top = Math.max(8, innerHeight - menu.offsetHeight - 8) + 'px';
 }).observe(menu);
+// Admin picks a photo: centre-crop to a 256×256 JPEG on the phone (a few KB), upload under a new random id, return the id.
+async function uploadPhoto(file) {
+  const img = await createImageBitmap(file), s = Math.min(img.width, img.height), c = document.createElement('canvas');
+  c.width = c.height = 256;
+  c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 256);
+  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+  const id = [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
+  const r = await fetch('/api/photo/' + id, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: blob }).catch(() => null);
+  if (!r?.ok) throw new Error((await r?.json().catch(() => null))?.error || 'Upload failed, check the internet');
+  return id;
+}
 function openMenu(n, x, y) {
   if (viewKey) return;
   const oldParent = n.par || null, isLeaf = n.leaf, canLeaf = !n.children.length && n !== root;
@@ -672,6 +692,10 @@ function openMenu(n, x, y) {
     <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · ${childOf(n)}</small>` : ''}</b>
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
     ${n !== root ? `<label class="r girl"><input id="mGirl" type="checkbox" ${n.girl ? 'checked' : ''}> દીકરી (girl)</label>` : ''}
+    <div class="f">Photo<span class="r" style="font-weight:400"><img id="mPhImg" class="mph" alt=""${n.ph ? ` src="${photoURL(n.ph)}"` : ' hidden'}>
+      <label class="btn"><input id="mPh" type="file" accept="image/*" hidden>📷 <span id="mPhT">${n.ph ? 'Change' : 'Add photo'}</span></label>
+      <button id="mPhX" type="button"${n.ph ? '' : ' hidden'}>✕ Remove</button></span><small id="mPhS"></small></div>
+    <label class="f">Age <small style="font-weight:400">(optional · used for મોટા/નાના)</small><input id="mAge" type="number" inputmode="numeric" min="0" max="130" placeholder="e.g. 38" value="${ageOf(n) ?? ''}"></label>
     <div id="mSons" class="f">Children${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
       <div id="mKids"></div>
       <button id="mAdd" type="button" style="align-self:flex-start">+ Add a child</button></div>
@@ -694,6 +718,9 @@ function openMenu(n, x, y) {
   const save = () => {
     n.name = $('mName').value.trim();
     if ($('mGirl')) { if ($('mGirl').checked) n.girl = true; else delete n.girl; }
+    if (photo) n.ph = photo; else if (photo === '') delete n.ph;
+    const age = $('mAge').value.trim(); // stored as birth year so it stays right next year
+    if (age === '') delete n.born; else if (+age >= 0 && +age <= 130) n.born = thisYear - Math.round(+age);
     const kidsIn = [...kids.querySelectorAll('.pick')].map(r => ({ name: r.querySelector('input').value.trim(), girl: r.querySelector('[type=checkbox]').checked })).filter(k => k.name);
     if (kidsIn.length) { n.leaf = false; kidsIn.forEach(k => n.children.push({ ...fresh(), name: k.name, leaf: true, ...(k.girl && { girl: true }) })); } // new children are the youngest generation: leaves
     else if ($('mLeaf')) n.leaf = $('mLeaf').checked;
@@ -706,12 +733,21 @@ function openMenu(n, x, y) {
     closeMenu(); update();
   };
   $('mAdd').onclick = addBox;
+  let photo = null; // null = unchanged, '' = removed, else the new photo id (already uploaded)
+  $('mPhX').onclick = () => { photo = ''; $('mPhImg').hidden = $('mPhX').hidden = true; $('mPhT').textContent = 'Add photo'; };
+  $('mPh').onchange = async () => {
+    const file = $('mPh').files[0]; if (!file) return;
+    $('mPhS').textContent = 'Uploading…';
+    try { photo = await uploadPhoto(file); $('mPhImg').src = photoURL(photo); $('mPhImg').hidden = $('mPhX').hidden = false; $('mPhT').textContent = 'Change'; $('mPhS').textContent = ''; }
+    catch (e) { $('mPhS').textContent = '⚠️ ' + e.message; }
+    $('mPh').value = '';
+  };
   if ($('mLeaf')) $('mLeaf').onchange = () => { if ($('mLeaf').checked) kids.innerHTML = ''; };
   let moveTo = null;
   if ($('mMoveQ')) attachPicker($('mMoveQ'), $('mMoveS'), $('mMoveX'), () => targets, p => { moveTo = p; });
   if ($('mShape')) $('mShape').onclick = () => { for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) delete n[k]; closeMenu(); update(); };
   if ($('mSplit')) $('mSplit').onclick = () => { // a copy of his branch as its own tree; this tree stays as it is
-    const plain = t => ({ name: t.name, leaf: t.leaf, ...(t.girl && { girl: true }), children: t.children.map(plain) }); // hand bends don't fit the new layout
+    const plain = t => ({ name: t.name, leaf: t.leaf, ...(t.girl && { girl: true }), ...(t.born && { born: t.born }), ...(t.ph && { ph: t.ph }), children: t.children.map(plain) }); // hand bends don't fit the new layout
     let tree = plain(n);
     for (let p = n.par; p; p = p.par) tree = { name: p.name, leaf: false, children: [tree] }; // his ancestors go up the trunk
     tree.title = `${n.name || '?'} પરિવાર`; tree.subtitle = root.title ?? 'રાદડિયા પરિવાર';
@@ -946,7 +982,8 @@ async function signedIn({ credential }) {
   err('Signing in…');
   const r = await fetch('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }).catch(() => null);
   if (!r?.ok) return err('Sign-in failed. Please try again.');
-  const added = await gotAccount(await r.json());
+  const a = await r.json(), added = await gotAccount(a);
+  if (!viewKey && !a.admin) return err(`${a.email} can only view trees. To get your family tree made, WhatsApp +91 97273 86952.`);
   document.getElementById('gate').hidden = true;
   if (viewKey) return closeMenu();
   openMyTrees(16, 65, added ? `Signed in. ${added} tree${added === 1 ? '' : 's'} from your account added below.` : 'Signed in. Your online trees are kept in your Google account.');
@@ -956,7 +993,7 @@ function openAccount(x, y) {
     const n = Object.keys(account.secrets).length;
     menu.innerHTML = '<div class="r"><b style="flex:1">👤 ' + esc(account.name) + '</b><button id="mClose" aria-label="Close">✕</button></div>'
       + '<small>' + esc(account.email) + '</small>'
-      + (viewKey ? '<small>Trees you open are kept under 👁 Trees I\'ve seen.</small><div class="r"><a class="btn" href="/">🏠 Home</a><a class="btn primary" href="/create">🌱 Make your own tree</a></div>'
+      + (viewKey ? '<small>Trees you open are kept under 👁 Trees I\'ve seen.</small><div class="r"><a class="btn" href="/">🏠 Home</a><a class="btn primary" href="https://wa.me/919727386952?text=Family%20tree%20interested" target="_blank">💬 Get your family tree</a></div>'
         : '<small>' + n + ' online tree' + (n === 1 ? ' is' : 's are') + ' kept in this account. Sign in on another phone or computer to edit them there.</small>')
       + '<div class="r end"><button id="logout">Sign out</button></div>';
     menu.querySelector('#logout').onclick = async () => {
@@ -967,7 +1004,7 @@ function openAccount(x, y) {
     };
   } else {
     menu.innerHTML = '<div class="r"><b style="flex:1">Sign in</b><button id="mClose" aria-label="Close">✕</button></div>'
-      + '<small>' + (viewKey ? 'Sign in with Google to keep the trees you see, and to make your own family tree.'
+      + '<small>' + (viewKey ? 'Sign in with Google to keep the trees you see on any device.'
         : 'Sign in with Google to open your online (shared) trees on any device. Trees on this browser stay here too.') + '</small>'
       + '<div id="gBtn" style="min-height:44px"></div><small id="gErr" role="status"></small>'
       + '<small>We only get your name, email and photo. <a href="/privacy" target="_blank">Privacy policy</a></small>';
@@ -1103,6 +1140,8 @@ function openTreeName(id, x, y) {
       target.tree = JSON.stringify(tree); target.updatedAt = Date.now();
       try { localStorage.setItem('familyTrees', JSON.stringify(catalog)); openMyTrees(x, y); }
       catch { treeStorageError(); }
+    } else if (!root.title && !root.name && !root.children.length && !activeLink.key) { // this tree is still empty: name it instead of adding another
+      root.title = name; root.subtitle = ''; update(); openMenu(root, x, y);
     } else if (addLocalTree({ ...fresh(), title: name, subtitle: '' })) {
       openMenu(root, x, y);
     }
@@ -1495,7 +1534,10 @@ function relation(A, B) {
   const upA = up(A), upB = up(B), lca = upA.find(c => upB.includes(c)), a = upA.indexOf(lca), b = upB.indexOf(lca);
   const g = b - a; // generations A is above B (negative = below)
   // where the two lines split: the brothers they come from, eldest first = senior line
-  const elderLine = a > 0 && b > 0 && lca.children.indexOf(upA[a - 1]) < lca.children.indexOf(upB[b - 1]);
+  let elderLine = a > 0 && b > 0 && lca.children.indexOf(upA[a - 1]) < lca.children.indexOf(upB[b - 1]);
+  // real age beats the family line when both ages are known: compare A with B's side in A's generation (a cousin: B himself; an uncle: B's father)
+  const peer = a > 0 && b > 0 && g >= 0 ? upB[g] : null;
+  if (A.born && peer?.born && A.born !== peer.born) elderLine = A.born < peer.born;
   let word, elderTerm = false;
   if (A.girl && a > 0) { // a daughter (girls are leaves here, so never someone's forefather)
     word = b === 0 ? [, 'દીકરી', 'પૌત્રી', 'પ્રપૌત્રી'][a] || `${a} પેઢી નીચેની વંશજ`
@@ -1518,17 +1560,22 @@ function relationHTML(A, B) {
   const common = r.lca === A || r.lca === B ? '' : ` · બંનેના વડવા: ${nm(r.lca)} (${r.a} અને ${r.b} પેઢી નીચે)`;
   return { r, html: say(A, B, r) + say(B, A, back) + `<small>પેઢી: ${gen}${common}</small>` };
 }
+// ponytail: no "passed away" field yet, so an age over 100 is treated as an elder who has passed and is not shown (still used for મોટા/નાના)
+const shownAge = n => { const a = ageOf(n); return a !== null && a <= 100 ? a : null; };
+// photo + name + age, for the tap card
+const personCard = (n, extra = '') => `<div class="who">${n.ph ? `<img src="${photoURL(n.ph)}" alt="">` : ''}<div><b>${esc(n.name)}</b>${extra}${shownAge(n) !== null ? ` <span class="age">${guNum(shownAge(n))} વર્ષ</span>` : ''}</div></div>`;
 // Tap two people on the tree (read-only links): the first lights up his line, the second shows how they're related.
 function tapPerson(n) {
   const card = document.getElementById('relCard'), body = card.firstElementChild;
   if (hl && !hl.b && hl.a === n) return clearRel(); // tapping him again = deselect
   if (!hl || hl.b) {
     hl = { a: n };
-    body.innerHTML = `<div class="rel"><b>${esc(n.name)}</b>${n.par ? ` <small>· ${childOf(n)}</small>` : ''}</div><small>👆 હવે બીજા કોઈ નામ પર ટૅપ કરો, બંનેનો સંબંધ દેખાશે</small>
+    body.innerHTML = `${personCard(n, n.par ? ` <small>· ${childOf(n)}</small>` : '')}<small>👆 હવે બીજા કોઈ નામ પર ટૅપ કરો, બંનેનો સંબંધ દેખાશે</small>
       <div><button class="me" onclick="setMe(hl.a)">👤 આ હું છું: બધા મારા શું થાય તે બતાવો</button></div>`;
   } else {
     const { r, html } = relationHTML(hl.a, n);
-    hl = { a: hl.a, b: n, lca: r.lca }; body.innerHTML = html;
+    hl = { a: hl.a, b: n, lca: r.lca };
+    body.innerHTML = (hl.a.ph || n.ph || shownAge(hl.a) !== null || shownAge(n) !== null ? `<div class="pair">${personCard(hl.a)}${personCard(n)}</div>` : '') + html;
   }
   card.hidden = false; drawHighlight();
 }
@@ -1978,7 +2025,7 @@ const opened = editKey && fetch('/api/share/' + editKey, { headers: { 'x-edit-se
   }, () => { history.replaceState(null, '', '/create'); return false; })
 fetch('/api/me', { cache: 'no-store' }).then(async r => {
   const a = await r.json();
-  if (r.ok) gotAccount(a); else { googleClientId = a.clientId; setLoginBtn(); if (!viewKey && googleClientId) showGate(); }
+  if (r.ok) { gotAccount(a); if (!viewKey && !a.admin) showGate(); } else { googleClientId = a.clientId; setLoginBtn(); if (!viewKey && googleClientId) showGate(); }
 }).catch(() => {}); // ponytail: offline = no gate; the server still refuses new links without sign-in
 Promise.all([shared || opened, document.fonts.ready]).then(([ok]) => {
   treeReady = true; render(); fit(); // final draw; its leaves lift the loader

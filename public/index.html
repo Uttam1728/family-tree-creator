@@ -29,13 +29,10 @@
 
   .top { display: flex; align-items: center; justify-content: space-between; max-width: 1060px; margin: 0 auto; padding: 14px 18px 0; }
   .brand { font-weight: 700; font-size: 17px; color: var(--ink); text-decoration: none; }
-  .me { font: 600 13px system-ui, sans-serif; color: var(--soft); display: flex; align-items: center; gap: 8px; }
-  .me img { width: 28px; height: 28px; border-radius: 50%; }
-  .me .signin { font: 700 14px system-ui, sans-serif; color: var(--ink); background: var(--paper); border: 1.5px solid #c9ad8c; border-radius: 999px; padding: 7px 16px; text-decoration: none; }
-  .me button { font: inherit; color: var(--green); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+  .wa-pill { font: 700 14px system-ui, sans-serif; color: #fff; background: #1f8f4e; border-radius: 999px; padding: 7px 16px; text-decoration: none; }
 
   .hero { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 20px; padding: 18px 0 40px; }
-  .tree { position: relative; aspect-ratio: 1052 / 898; width: 100%; }
+  .tree { position: relative; aspect-ratio: 961 / 690; width: 100%; }
   .tree img { position: absolute; inset: 0; width: 100%; height: 100%; }
   .tree .leaves { transform-origin: 48% 62%; }
   h1 { font-size: clamp(40px, 6.2vw, 66px); line-height: 1.12; margin: 0 0 14px; }
@@ -50,6 +47,7 @@
   .btn.primary::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 2px solid var(--brown);
     animation: ring 2.4s ease-out 2.2s 3; opacity: 0; pointer-events: none; }
   @keyframes ring { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(1.04, 1.25); opacity: 0; } }
+  .btn.primary.wa { background: #1f8f4e; border-color: #1f8f4e; box-shadow: 0 8px 22px #1f8f4e40; } .btn.primary.wa::after { border-color: #1f8f4e; }
   .micro { font: 13px system-ui, sans-serif; color: var(--soft); margin: 12px 0 0; }
 
   section.block { padding: 36px 0; }
@@ -67,7 +65,7 @@
   .chip { font: 600 16px 'Noto Serif Gujarati', serif; padding: 8px 16px; border-radius: 999px; border: 1.5px solid #c9ad8c; background: #fff; color: var(--ink); cursor: pointer; }
   .chip.on { background: var(--green); border-color: var(--green); color: #fff; }
   .me-chip { display: inline-block; background: #ffe9a8; border-radius: 999px; padding: 2px 12px; font-weight: 700; }
-  .dtree { position: relative; aspect-ratio: 1052 / 898; max-width: 420px; margin: 0 auto 6px; }
+  .dtree { position: relative; aspect-ratio: 961 / 690; max-width: 520px; margin: 0 auto 6px; }
   .dtree { overflow: hidden; border-radius: 16px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: zoom-in; }
   .dtree.zoomed { touch-action: none; cursor: grab; box-shadow: inset 0 0 0 1px var(--line); background: #f3faec; }
   .dzoom { position: absolute; inset: 0; transform-origin: 0 0; will-change: transform; }
@@ -75,11 +73,11 @@
   .dreset { position: absolute; right: 8px; top: 8px; font: 600 13px system-ui, sans-serif; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line);
     background: #fffdf8ee; color: var(--ink); cursor: pointer; }
   .dhint { margin: 0 0 6px; font: 12.5px system-ui, sans-serif; color: var(--soft); }
-  .dtree .ring { position: absolute; width: 44px; height: 30px; margin: -15px 0 0 -22px; border-radius: 50%; border: 3px solid #f2b705;
-    box-shadow: 0 0 0 4px #f2b70555, 0 0 18px #f2b705; }
-  .dtree .you-ring { border-color: #fff; box-shadow: 0 0 0 3px #2f6b1f, 0 0 14px #2f6b1f88; }
-  .dtree .you { position: absolute; transform: translate(-50%, -56px); background: var(--green); color: #fff; font: 700 13px system-ui, sans-serif;
-    padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .dtree .ring { position: absolute; width: 24px; height: 17px; margin: -8.5px 0 0 -12px; border-radius: 50%; border: 2px solid #f2b705;
+    box-shadow: 0 0 0 2px #f2b70555, 0 0 10px #f2b705; }
+  .dtree .you-ring { border-color: #fff; box-shadow: 0 0 0 2px #2f6b1f, 0 0 8px #2f6b1f88; }
+  .dtree .you { position: absolute; transform: translate(-50%, -34px); background: var(--green); color: #fff; font: 700 10px system-ui, sans-serif;
+    padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
   .dtree .you::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: var(--green); }
   .answer { min-height: 64px; display: grid; place-items: center; }
   .bubble { display: inline-block; background: var(--leaf); border: 1px solid #cfe5b8; border-radius: 16px; padding: 12px 18px; font-size: 19px; }
@@ -118,15 +116,18 @@
     background: #fffdf8f2; border-top: 1px solid var(--line); box-shadow: 0 -6px 20px #4a2c1214; display: none; transform: translateY(110%); }
   .dock .btn { width: 100%; }
 
-  /* sign-in sheet */
-  .sheet { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end; justify-content: center; }
-  .sheet .bg { position: absolute; inset: 0; background: #2a1a0a66; }
-  .sheet .panel { position: relative; width: 100%; max-width: 440px; background: var(--paper); border-radius: 24px 24px 0 0; padding: 22px 20px calc(24px + env(safe-area-inset-bottom)); text-align: center; }
-  .sheet .panel h3 { margin: 4px 0 6px; font-size: 22px; } .sheet .panel p { margin: 0 0 16px; color: var(--soft); font-size: 15px; }
-  .sheet .x { position: absolute; right: 12px; top: 10px; border: 0; background: none; font-size: 22px; color: var(--soft); cursor: pointer; }
-  #gBtn { display: flex; justify-content: center; min-height: 44px; }
-  #gErr { display: block; font: 13px system-ui, sans-serif; color: #a33; min-height: 18px; margin-top: 8px; }
-  @media (min-width: 761px) { .sheet { align-items: center; } .sheet .panel { border-radius: 24px; } }
+  /* price + contact */
+  .offer { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; max-width: 820px; margin: 0 auto; }
+  .price, .me-card { background: var(--paper); border: 1px solid var(--line); border-radius: 22px; padding: 22px 20px; }
+  .price .k { font: 700 12px system-ui, sans-serif; letter-spacing: .05em; color: var(--green); }
+  .price .amt { font-size: 52px; font-weight: 700; line-height: 1.1; color: var(--brown); }
+  .price .ticks { margin-top: 8px; }
+  .me-card { text-align: center; background: linear-gradient(#fffdf8, #eef8e6); }
+  .me-card .av { width: 72px; height: 72px; margin: 0 auto 8px; border-radius: 50%; display: grid; place-items: center; font: 700 30px system-ui; color: #fff;
+    background: var(--brown); box-shadow: 0 0 0 4px #fff, 0 0 0 6px #c9ad8c; }
+  .me-card b { display: block; font-size: 20px; } .me-card p { margin: 6px 0 16px; color: var(--soft); font-size: 15px; }
+  .me-card .btn { width: 100%; } .me-card .call { display: inline-block; margin-top: 12px; font: 600 14px system-ui, sans-serif; }
+  @media (max-width: 760px) { .offer { grid-template-columns: 1fr; } }
 
   /* When you already have trees (option C): last-opened tree big, the others listed, the intro below under "learn more" */
   .has-trees .dock { display: none !important; }
@@ -195,46 +196,68 @@
 <body>
 <div class="top">
   <a class="brand" href="/">🌳 પરિવાર વૃક્ષ</a>
-  <div class="me" id="me" hidden></div>
+  <a class="wa-pill" href="#contact">💬 સંપર્ક</a>
 </div>
 <main>
   <div id="lists"></div>
   <section class="hero">
     <div>
       <h1 data-in>આપણો પરિવાર,<br><span>એક વૃક્ષ</span></h1>
-      <p class="lead" data-in>પરદાદાથી લઈને આજનાં બાળકો સુધી, આખો પરિવાર એક જ વૃક્ષ પર. વડીલોનાં નામ સચવાય, ને નવી પેઢી જાણે કે આપણાં મૂળ ક્યાં છે.</p>
+      <p class="lead" data-in>પરદાદાથી લઈને આજનાં બાળકો સુધી, આખો પરિવાર એક જ વૃક્ષ પર. વડીલોનાં નામ સચવાય, તમે ફક્ત નામ મોકલો, વૃક્ષ અમે બનાવી આપીશું.</p>
       <div class="actions" data-in>
-        <a class="btn primary cta" id="heroCta" href="/create">🌱 પરિવારનું વૃક્ષ બનાવો</a>
+        <a class="btn primary wa" id="heroCta" href="https://wa.me/919727386952?text=Family%20tree%20interested" target="_blank">💬 WhatsApp પર વાત કરો</a>
         <a class="btn" href="/s/sample">👀 નમૂનો જુઓ</a>
       </div>
-      <p class="micro" data-in>સાવ મફત · કોઈ એપ નહીં · ફોનમાં જ</p>
+      <p class="micro" data-in>₹500 એક વાર · આજીવન લિંક · PDF પોસ્ટર સાથે</p>
     </div>
     <div class="tree" id="tree" aria-label="નામ લખેલી ડાળીઓ અને પાંદડાંવાળું પરિવાર વૃક્ષ" role="img">
-      <img class="leaves" src="/hero-leaves.webp" alt="" width="1052" height="898">
-      <img class="wood" src="/hero-wood.webp" alt="" width="1052" height="898">
+      <img class="leaves" src="/hero-leaves.webp" alt="" width="1200" height="862">
+      <img class="wood" src="/hero-wood.webp" alt="" width="1200" height="862">
     </div>
   </section>
 
   <button class="aboutT" id="aboutT" type="button" aria-expanded="true" aria-controls="about">🌳 <span>આ ઍપ વિશે વધુ જાણો</span></button>
   <div id="about">
   <section class="block">
-    <h2 class="reveal">બનાવવું સાવ સહેલું</h2>
-    <p class="sub reveal">ફોનમાં જ, થોડી મિનિટમાં.</p>
+    <h2 class="reveal">કેવી રીતે મળે?</h2>
+    <p class="sub reveal">ત્રણ સહેલાં પગલાં, બાકીનું કામ અમારું.</p>
     <div class="steps" data-stagger>
-      <div class="step reveal"><div class="n">૧</div><b>વડીલથી શરૂ કરો</b><p>સૌથી મોટા વડીલનું નામ લખો, પછી એમના દીકરા, પછી એમના દીકરા…</p></div>
-      <div class="step reveal"><div class="n">૨</div><b>ડાળીઓ ફૂટતી જાય</b><p>જેમ નામ ઉમેરો, એમ વૃક્ષ આપોઆપ મોટું થતું જાય.</p></div>
-      <div class="step reveal"><div class="n">૩</div><b>ગ્રુપમાં મોકલો</b><p>એક લિંક, ને આખો પરિવાર પોતાના ફોનમાં જોઈ શકે.</p></div>
+      <div class="step reveal"><div class="n">૧</div><b>WhatsApp કરો</b><p>નીચેના નંબર પર “Family tree interested” લખીને મેસેજ કરો.</p></div>
+      <div class="step reveal"><div class="n">૨</div><b>નામ મોકલો</b><p>વડીલથી લઈને બાળકો સુધીનાં નામ, ફોટો કે કાગળ પર લખીને પણ ચાલે.</p></div>
+      <div class="step reveal"><div class="n">૩</div><b>લિંક ને PDF મેળવો</b><p>તૈયાર વૃક્ષની લિંક ગ્રુપમાં મોકલો, ને PDF છાપીને ઘરે લગાવો.</p></div>
+    </div>
+  </section>
+
+  <section class="block" id="contact">
+    <div class="offer reveal">
+      <div class="price">
+        <div class="k">એક જ વાર</div>
+        <div class="amt">₹500</div>
+        <ul class="ticks">
+          <li>આજીવન ચાલતી લિંક, આખા પરિવાર માટે</li>
+          <li>છાપી શકાય એવી PDF (A4 થી A1, QR કોડ સાથે)</li>
+          <li>નવું નામ ઉમેરવું હોય તો WhatsApp કરો</li>
+          <li>કોઈ એપ, લૉગિન કે ઓનલાઇન પેમેન્ટ નહીં</li>
+        </ul>
+      </div>
+      <div class="me-card">
+        <div class="av">U</div>
+        <b>નમસ્તે, હું ઉશાંક છું 🙏</b>
+        <p>તમારા પરિવારનું વૃક્ષ હું જાતે બનાવી આપીશ. પેમેન્ટ UPI કે રોકડથી, વૃક્ષ તૈયાર થયા પછી.</p>
+        <a class="btn primary wa" href="https://wa.me/919727386952?text=Family%20tree%20interested" target="_blank">💬 WhatsApp: +91 97273 86952</a>
+        <a class="call" href="tel:+919727386952">📞 ફોન કરો</a>
+      </div>
     </div>
   </section>
 
   <section class="block">
     <h2 class="reveal">કોણ શું થાય?</h2>
-    <p class="sub reveal">ધારો કે તમે <span class="me-chip">વેદ</span> છો. નીચે કોઈ નામ પર ટૅપ કરો, ને જુઓ કે એ તમારા શું થાય.</p>
+    <p class="sub reveal">ધારો કે તમે <span class="me-chip">પાર્થ</span> છો. નીચે કોઈ નામ પર ટૅપ કરો, ને જુઓ કે એ તમારા શું થાય.</p>
     <div class="demo reveal">
-      <div class="dtree" id="dtree" aria-label="પરિવાર વૃક્ષ: બે આંગળીથી ઝૂમ કરો" role="img">
+      <div class="dtree" id="dtree" aria-label="100 સભ્યો, 6 પેઢીનું પરિવાર વૃક્ષ: બે આંગળીથી ઝૂમ કરો" role="img">
         <div class="dzoom" id="dzoom">
-          <img src="/hero-leaves.webp" alt="" loading="lazy"><img src="/hero-wood.webp" alt="" loading="lazy">
-          <span class="ring you-ring" style="left:18.8%;top:33.4%"></span><span class="you" style="left:18.8%;top:33.4%">તમે</span>
+          <img src="/demo-tree.webp" alt="" loading="lazy">
+          <span class="ring you-ring" style="left:41.2%;top:25.7%"></span><span class="you" style="left:41.2%;top:25.7%">તમે</span>
           <span class="ring" id="ring" hidden></span>
         </div>
         <button class="dreset" id="dreset" hidden aria-label="પાછું આખું વૃક્ષ">↺ આખું વૃક્ષ</button>
@@ -249,7 +272,7 @@
     <div class="phone reveal" aria-hidden="true"><div class="screen">
       <div class="wa-top">👨‍👩‍👦 આપણો પરિવાર</div>
       <div class="wa-body"><div class="wa-msg">
-        <div class="wa-card"><img src="/home-tree.jpg" alt="" loading="lazy"><div><b>મારો પરિવાર · Sample family</b><small>17 people · 5 generations · tap to see the family tree</small></div></div>
+        <div class="wa-card"><img src="/home-tree.jpg" alt="" loading="lazy"><div><b>મારો પરિવાર · Sample family</b><small>100 people · 6 generations · tap to see the family tree</small></div></div>
         <p>🌳 આપણા પરિવારનું વૃક્ષ તૈયાર છે! ખોલીને તમારું નામ શોધજો.</p><p style="color:#027eb5">family-tree-creator.pages.dev/s/sample</p>
         <div class="t">10:24 ✓✓</div>
       </div></div>
@@ -259,7 +282,7 @@
       <ul class="ticks" data-stagger>
         <li class="reveal">WhatsApp માં જ વૃક્ષનો ફોટો દેખાય</li>
         <li class="reveal">કાકા, બાપા, ફઈ, બધા એક ટૅપમાં જોઈ શકે; કોઈ એપ કે લૉગિન નહીં</li>
-        <li class="reveal">નવું નામ ઉમેરો, તો બધાને તરત નવું વૃક્ષ દેખાય</li>
+        <li class="reveal">નવું નામ ઉમેરાય, તો બધાને તરત નવું વૃક્ષ દેખાય</li>
       </ul>
     </div>
   </section>
@@ -276,8 +299,8 @@
 
   <section class="final reveal">
     <h2>વડીલોનાં નામ,<br>આવનારી પેઢી માટે</h2>
-    <p>આજે જ શરૂ કરો. દાદાના નામથી પહેલી ડાળી ઊગશે.</p>
-    <a class="btn primary cta" href="/create">🌱 પરિવારનું વૃક્ષ બનાવો</a>
+    <p>આજે જ મેસેજ કરો. દાદાના નામથી પહેલી ડાળી ઊગશે.</p>
+    <a class="btn primary" href="https://wa.me/919727386952?text=Family%20tree%20interested" target="_blank">💬 WhatsApp પર વાત કરો</a>
   </section>
   </div>
   <footer><a href="/privacy">ગોપનીયતા (Privacy)</a> · બનાવનાર <a href="https://www.linkedin.com/in/ushank-radadiya/">Ushank Radadiya</a></footer>
@@ -289,40 +312,27 @@
   <div class="lphone"><iframe id="liveFrame" title="નમૂનાનું પરિવાર વૃક્ષ"></iframe></div>
   <a class="live-open" href="/s/sample">આખી સ્ક્રીનમાં ખોલો ↗</a>
 </aside>
-<div class="dock" id="dock"><a class="btn primary cta" href="/create">🌱 પરિવારનું વૃક્ષ બનાવો</a></div>
-
-<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetT">
-  <div class="bg" data-close></div>
-  <div class="panel">
-    <button class="x" data-close aria-label="બંધ કરો">✕</button>
-    <div style="font-size:40px">🌳</div>
-    <h3 id="sheetT">ચાલો, શરૂ કરીએ!</h3>
-    <p>Google થી સાઇન ઇન કરો, જેથી તમારું વૃક્ષ સચવાઈ રહે ને કોઈ પણ ફોનમાં ખુલે. અમને ફક્ત તમારું નામ, ઇમેઇલ ને ફોટો મળે છે.</p>
-    <div id="gBtn"></div><small id="gErr" role="status"></small>
-    <p style="margin:10px 0 0;font-size:13px"><a href="/privacy">ગોપનીયતા</a></p>
-  </div>
-</div>
+<div class="dock" id="dock"><a class="btn primary wa" href="https://wa.me/919727386952?text=Family%20tree%20interested" target="_blank">💬 WhatsApp પર વાત કરો · ₹500</a></div>
 
 <script>
 sessionStorage.setItem('appHome', '1'); // installed app: launches land here; trees opened from here stay open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
-let clientId = null, gsi = null;
 
 // "Who is who" demo on the sample family (you are વેદ; વેદ's father is આરવ, his elder brother is નિરવ).
-const REL = { 'આરવ': 'પિતા', 'નિરવ': 'મોટા બાપા', 'કૃશ': 'મોટા ભાઈ', 'મહેશભાઈ': 'દાદા', 'સુરેશભાઈ': 'દાદા', 'રમેશભાઈ': 'પરદાદા' };
-const POS = { '_me': [18.8, 33.4], 'આરવ': [33.7, 48.4], 'નિરવ': [28.5, 54.6], 'કૃશ': [6.3, 52.7], 'મહેશભાઈ': [41.5, 61.3], 'સુરેશભાઈ': [47.7, 59], 'રમેશભાઈ': [47.8, 77.9] }; // name spots on hero-wood.webp (%)
+const REL = {"ગોપાલભાઈ": "તમારા <b>પિતા</b>", "નરેશભાઈ": "તમારા <b>દાદા</b>", "હસમુખભાઈ": "તમારા <b>પરદાદા</b>", "કિરીટભાઈ": "તમારા <b>મોટા બાપા</b>", "ઘનશ્યામભાઈ": "તમારા <b>કાકા</b>", "અર્જુન": "તમારા <b>મોટા ભાઈ</b>", "કરણ": "તમારો <b>નાનો ભાઈ</b>", "શિવ": "તમારો <b>દીકરો</b>", "મિહિર": "તમારો <b>ભત્રીજો</b>"}; // made-up 100-person demo family (public/demo-tree.webp), words from app.js relation()
+const POS = {"_me": [41.2, 25.7], "ગોપાલભાઈ": [44.6, 37.6], "નરેશભાઈ": [46.8, 44.1], "હસમુખભાઈ": [50.9, 55.5], "કિરીટભાઈ": [40, 36.8], "ઘનશ્યામભાઈ": [47, 34.3], "અર્જુન": [35.6, 28.8], "કરણ": [44.5, 24.5], "શિવ": [35, 9.6], "મિહિર": [42.7, 6.7]}; // name spots on demo-tree.webp (%)
 $('chips').innerHTML = Object.keys(REL).map(n => '<button class="chip">' + n + '</button>').join('');
 $('chips').onclick = e => {
   const c = e.target.closest('.chip'); if (!c) return;
   document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === c));
   const n = c.textContent, ring = $('ring');
   ring.hidden = false; ring.style.left = POS[n][0] + '%'; ring.style.top = POS[n][1] + '%';
-  $('answer').innerHTML = '<span class="bubble">' + n + ', તમારા <b>' + REL[n] + '</b> થાય</span>';
+  $('answer').innerHTML = '<span class="bubble">' + n + ', ' + REL[n] + ' થાય</span>';
   if (e.isTrusted) { window.pop?.($('answer').firstChild); window.pop?.(ring); focusPair(POS['_me'], POS[n]); }
 };
-$('chips').children[1].click(); // start with નિરવ chosen, so it's clear what tapping a name does
+$('chips').children[1].click(); // start with the 2nd name chosen, so it's clear what tapping a name does
 
 // Pinch / drag / double-tap zoom on the demo tree (one finger scrolls the page until you zoom in).
 const dbox = $('dtree'), dz = $('dzoom');
@@ -338,7 +348,7 @@ function zset(smooth) {
 const zoomAt = (cx, cy, nz) => { nz = Math.min(4, Math.max(1, nz)); ZX = cx - (cx - ZX) * nz / Z; ZY = cy - (cy - ZY) * nz / Z; Z = nz; };
 function focusPair(a, b) { // zoom so both people fill the view
   const w = dbox.clientWidth, h = dbox.clientHeight, ax = a[0] * w / 100, ay = a[1] * h / 100, bx = b[0] * w / 100, by = b[1] * h / 100;
-  const nz = Math.min(2.6, Math.max(1.3, Math.min(w / (Math.abs(ax - bx) + 150), h / (Math.abs(ay - by) + 130))));
+  const nz = Math.min(4, Math.max(1.6, Math.min(w / (Math.abs(ax - bx) + 90), h / (Math.abs(ay - by) + 80)))); // 102-person demo: names are small, zoom in close
   Z = nz; ZX = w / 2 - (ax + bx) / 2 * nz; ZY = h / 2 - (ay + by) / 2 * nz; zset(true);
 }
 // Touch: two fingers pinch (and move), one finger drags once zoomed in, double tap zooms in/out.
@@ -379,25 +389,15 @@ $('dreset').onclick = () => { Z = 1; ZX = ZY = 0; zset(true); };
 addEventListener('resize', () => zset(false));
 
 // The homepage for people who already have trees: last-opened tree big, the others below, newest first.
-// Signed in: your own trees (this browser's My trees) open in the editor; read links you've seen open read-only.
+// Read links you've opened (this browser), newest first.
 const day = at => { const d = Math.floor((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
   return d <= 0 ? 'આજે' : d === 1 ? 'ગઈકાલે' : d < 7 ? d + ' દિવસ પહેલાં' : new Date(at).toLocaleDateString('gu-IN'); };
-function treeEntries(account) {
-  const out = new Map(), seen = stored('seenTrees', {});
-  for (const [k, v] of Object.entries(account?.seen || {})) if (!(seen[k]?.at >= v.at)) seen[k] = v;
-  for (const [k, v] of Object.entries(seen)) out.set(k, { t: v.t, s: v.s, key: k, sub: 'છેલ્લે જોયું: ' + day(v.at), at: v.at, img: '/api/share/' + k + '/image.jpg', href: '/s/' + k });
-  const thumbs = stored('treeThumbs', {}), opened = stored('treeOpened', {});
-  if (account) for (const t of stored('familyTrees', {}).trees || []) {
-    let tree = {}; try { tree = JSON.parse(t.tree); } catch {}
-    let n = 0, g = 0; (function w(x, d) { n++; g = Math.max(g, d); (x.children || []).forEach(c => w(c, d + 1)); })(tree, 1);
-    const k = t.link?.key, at = Math.max(t.updatedAt || 0, opened[t.id] || 0, out.get(k)?.at || 0);
-    out.set(k || t.id, { t: (tree.title ?? 'રાદડિયા પરિવાર') || tree.name || 'નામ વગરનું વૃક્ષ', s: tree.subtitle ?? 'Radadiya Parivar', key: k, sub: n + ' સભ્યો · ' + g + ' પેઢી · ' + day(at),
-      at, img: thumbs[t.id] || (k ? '/api/share/' + k + '/image.jpg' : ''), href: '/create', id: t.id });
-  }
-  return [...out.values()].sort((a, b) => b.at - a.at);
+function treeEntries() {
+  return Object.entries(stored('seenTrees', {})).map(([k, v]) => ({ t: v.t, s: v.s, key: k, sub: 'છેલ્લે જોયું: ' + day(v.at), at: v.at, img: '/api/share/' + k + '/image.jpg', href: '/s/' + k }))
+    .sort((a, b) => b.at - a.at);
 }
-function renderTrees(account) {
-  const all = treeEntries(account), last = all[0];
+function renderTrees() {
+  const all = treeEntries(), last = all[0];
   document.body.classList.toggle('has-trees', !!last);
   // with trees: the welcome (growing tree + heading) opens the "learn more" part, right after your lists
   const hero = document.querySelector('.hero'); if (last) $('about').prepend(hero); else $('aboutT').before(hero);
@@ -408,8 +408,7 @@ function renderTrees(account) {
   const st = e => `<i class="st"${e.key && e.s === undefined ? ` data-k="${esc(e.key)}"` : ''}>${esc(e.s || (e.key && e.s !== undefined ? '🔗 ' + e.key : ''))}</i>`; // subtitle, else the link name (old seen entries: filled in below)
   const row = e => `<a class="r" ${go(e)}>${pic(e)}<span><b>${esc(e.t)}</b>${st(e)}<small>${tag(e)} ${esc(e.sub)}</small></span><span class="go">›</span></a>`;
   const group = (title, items, extra = '') => items.length || extra ? `<h2>${title}</h2><div class="tlist">${items.map(row).join('')}${extra}</div>` : '';
-  $('lists').innerHTML = group('👁 મેં જોયેલાં વૃક્ષો', all.filter(e => !e.id))
-    + group('🌳 મારાં વૃક્ષો', all.filter(e => e.id), '<a class="r newt" href="/create?new"><span class="ph dash">＋</span><span><b>નવું વૃક્ષ બનાવો</b></span></a>');
+  $('lists').innerHTML = group('👁 મેં જોયેલાં વૃક્ષો', all);
   // seen trees from before subtitles were remembered: read it from the link once
   $('lists').querySelectorAll('.st[data-k]').forEach(async el => {
     const k = el.dataset.k, r = await fetch('/api/share/' + k).catch(() => null), t = r?.ok ? await r.json() : null;
@@ -420,49 +419,10 @@ function renderTrees(account) {
   });
   $('lists').querySelectorAll('img').forEach(i => i.onerror = () => i.replaceWith(Object.assign(document.createElement('span'), { className: 'ph', textContent: '🌳' })));
 }
-$('lists').onclick = e => { // opening one of your trees: make it the active tree, then /create opens it
-  const id = e.target.closest('[data-id]')?.dataset.id; if (!id) return;
-  const c = stored('familyTrees', null); if (c) { c.active = id; localStorage.setItem('familyTrees', JSON.stringify(c)); }
-};
 $('aboutT').onclick = () => { const open = $('about').hidden; $('about').hidden = !open; $('aboutT').setAttribute('aria-expanded', open); };
-function signedInView(a) {
-  document.querySelectorAll('.cta').forEach(b => b.textContent = '🌱 મારું વૃક્ષ ખોલો');
-  $('me').hidden = false;
-  $('me').innerHTML = (a.picture ? '<img src="' + esc(a.picture) + '" alt="" referrerpolicy="no-referrer">' : '') + '<span>' + esc(a.name.split(' ')[0]) + '</span> · <button id="out1">સાઇન આઉટ</button>';
-  $('out1').onclick = async () => { await fetch('/api/me', { method: 'DELETE' }).catch(() => {}); location.reload(); };
-  renderTrees(a);
-}
-// Signed out: the "make your tree" buttons open a sign-in sheet; after sign-in → /create.
-const loadGsi = () => gsi ||= new Promise((ok, no) => {
-  const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client';
-  s.onload = () => { google.accounts.id.initialize({ client_id: clientId, callback: signedIn }); ok(); };
-  s.onerror = () => { gsi = null; no(); };
-  document.head.append(s);
-});
-async function signedIn({ credential }) {
-  $('gErr').textContent = 'સાઇન ઇન થાય છે…';
-  const r = await fetch('/api/me', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ credential }) }).catch(() => null);
-  if (r?.ok) location.href = '/create'; else $('gErr').textContent = 'સાઇન ઇન ન થયું. ફરી પ્રયત્ન કરો.';
-}
-function openSheet() {
-  $('sheet').hidden = false; $('gErr').textContent = '';
-  window.slideUp?.($('sheet').querySelector('.panel'));
-  loadGsi().then(() => { $('gBtn').innerHTML = ''; google.accounts.id.renderButton($('gBtn'), { theme: 'filled_black', size: 'large', text: 'signin_with', shape: 'pill', locale: 'gu', width: 300 }); },
-    () => { $('gErr').textContent = 'Google સાઇન ઇન લોડ ન થયું (ઇન્ટરનેટ ચાલુ છે?).'; });
-}
-$('sheet').onclick = e => { if (e.target.closest('[data-close]')) $('sheet').hidden = true; };
-addEventListener('keydown', e => { if (e.key === 'Escape') $('sheet').hidden = true; });
-function signedOutView(id) {
-  clientId = id; renderTrees(null);
-  if (!clientId) return; // sign-in not set up: the buttons just go to /create
-  $('me').hidden = false; $('me').innerHTML = '<button id="in1" class="signin">સાઇન ઇન</button>'; $('in1').onclick = openSheet;
-  document.querySelectorAll('.cta, .newt').forEach(b => b.onclick = e => { e.preventDefault(); openSheet(); });
-  loadGsi().catch(() => {}); // warm up, so the sheet opens with the button ready
-}
 const live = matchMedia('(min-width: 960px)'), showLive = () => { if (live.matches && !$('liveFrame').src) $('liveFrame').src = '/s/sample?embed'; };
 showLive(); live.addEventListener?.('change', showLive);
-fetch('/api/me', { cache: 'no-store' }).then(async r => { const a = await r.json(); r.ok ? signedInView(a) : signedOutView(a.clientId); })
-  .catch(() => signedOutView(null));
+renderTrees();
 </script>
 
 <!-- Animations with Motion (motion.dev). Only opacity/transform, played once; nothing here is needed for the page to work. -->
@@ -495,9 +455,8 @@ try {
     animate(el, { opacity: [0, 1], y: [26, 0] }, { duration: 0.6, delay: group * 0.08, ease: 'easeOut' });
   }, { amount: 0.1 });
 
-  // "Who is who" answer pops; sign-in sheet slides up.
+  // "Who is who" answer pops.
   window.pop = el => animate(el, { scale: [0.8, 1], opacity: [0, 1] }, { type: 'spring', stiffness: 380, damping: 16 });
-  window.slideUp = el => animate(el, { y: ['100%', '0%'] }, { type: 'spring', stiffness: 260, damping: 28 });
 
   // Phones: the bottom "make your tree" bar slides in once the hero button has scrolled away.
   const dock = document.getElementById('dock');

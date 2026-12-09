@@ -11,7 +11,9 @@ const json = (body, status = 200, headers = {}) => Response.json(body, { status,
 const hash = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
   .map(b => b.toString(16).padStart(2, '0')).join('');
 const cookie = (v, age, path = '/api') => `sid=${v}; Path=${path}; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
-const view = u => ({ name: u.name, email: u.email, picture: u.picture, secrets: u.secrets || {}, seen: u.seen || {} });
+// Only ADMIN_EMAIL (wrangler.toml [vars]) can make, change or delete trees; everyone else who signs in is read-only.
+export const isAdmin = (u, env) => !!env.ADMIN_EMAIL && u?.email?.toLowerCase() === env.ADMIN_EMAIL.toLowerCase();
+const view = (u, env) => ({ name: u.name, email: u.email, picture: u.picture, secrets: u.secrets || {}, seen: u.seen || {}, admin: isAdmin(u, env) });
 const sid = request => request.headers.get('cookie')?.match(/(?:^|;\s*)sid=([0-9a-f]{64})/)?.[1];
 
 export async function me(request, env) {
@@ -39,13 +41,13 @@ async function googleUser(token, aud) {
 export async function onRequestGet({ request, env }) {
   const m = await me(request, env);
   // re-set the cookie: sessions from before moved from Path=/api/me to Path=/api
-  return m ? json(view(m.user), 200, { 'set-cookie': cookie(sid(request), YEAR) }) : json({ clientId: env.GOOGLE_CLIENT_ID || null }, 401);
+  return m ? json(view(m.user, env), 200, { 'set-cookie': cookie(sid(request), YEAR) }) : json({ clientId: env.GOOGLE_CLIENT_ID || null }, 401);
 }
 
 export async function onRequestPost({ request, env }) {
   const { credential } = await request.json().catch(() => ({}));
   const g = typeof credential === 'string' && env.GOOGLE_CLIENT_ID && await googleUser(credential, env.GOOGLE_CLIENT_ID).catch(() => null);
-  if (!g?.sub) return json({ error: 'Google sign-in failed' }, 401);
+  if (!g?.sub || g.email_verified === false) return json({ error: 'Google sign-in failed' }, 401);
   const old = (await env.SHARES.get('user:' + g.sub, 'json')) || { secrets: {} };
   const user = { ...old, name: g.name || '', email: g.email || '', picture: g.picture || '' };
   const token = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -53,7 +55,7 @@ export async function onRequestPost({ request, env }) {
     env.SHARES.put('sess:' + await hash(token), g.sub, { expirationTtl: YEAR }),
     JSON.stringify(user) !== JSON.stringify(old) && env.SHARES.put('user:' + g.sub, JSON.stringify(user)),
   ]);
-  return json(view(user), 200, { 'set-cookie': cookie(token, YEAR) });
+  return json(view(user, env), 200, { 'set-cookie': cookie(token, YEAR) });
 }
 
 export async function onRequestPut({ request, env }) {
@@ -73,7 +75,7 @@ export async function onRequestPut({ request, env }) {
   for (const k of unseen) delete all[k]; // links that no longer exist
   m.user.seen = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, SEEN)); // newest 50
   await env.SHARES.put('user:' + m.sub, JSON.stringify(m.user));
-  return json(view(m.user));
+  return json(view(m.user, env));
 }
 
 export async function onRequestDelete({ request, env }) {

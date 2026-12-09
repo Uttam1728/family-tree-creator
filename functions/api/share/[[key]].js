@@ -2,13 +2,15 @@
 //   GET  /api/share/<key>                  -> the tree JSON (+ x-owner header when x-edit-secret is sent)
 //   GET  /api/share/<key>/image.jpg        -> picture of the tree for WhatsApp/link previews (stored as "img:<key>")
 //   GET  /api/share/<key>/versions         -> owner only (x-edit-secret): last 10 editing-session versions, newest first
-//   POST /api/share  {key?, tree, secret, image?, snapshot?, base?, force?}  -> {key, savedAt}; only the browser that made a key can overwrite/delete it.
-//        Making a NEW link needs Google sign-in (sid cookie); updating your existing links doesn't.
+//   POST /api/share  {key?, tree, secret, image?, snapshot?, base?, force?, claim?}  -> {key, savedAt}. Admin only (ADMIN_EMAIL, sid cookie).
+//        An existing key can be overwritten only with its secret, or with claim:true (admin takes over a tree made elsewhere: the new secret becomes its owner).
 //        base = the savedAt this device last saw; if the link changed since (another device), answers 409 "changed" unless force.
-//   DELETE /api/share/<key>  {secret}
+//   DELETE /api/share/<key>  (admin only)
 // Versions ("ver:<key>"): when a save starts a new editing session (30+ min since the last version), or snapshot:true
 // (restoring), the tree as it was before is kept. Max 10.
-import { me } from '../me.js';
+import { me, isAdmin } from '../me.js';
+const admin = async (request, env) => isAdmin((await me(request, env))?.user, env);
+const ADMIN_ONLY = 'Only the admin can change trees. Contact Ushank on WhatsApp: +91 97273 86952';
 
 const KEY = /^[a-z0-9-]{3,30}$/, SESSION = 30 * 60e3, KEEP = 10;
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -37,21 +39,20 @@ export async function onRequestGet({ params, env, request }) {
 
 export async function onRequestDelete({ params, request, env }) {
   const key = params.key?.[0] || '';
-  const { secret } = await request.json().catch(() => ({}));
-  if (!KEY.test(key) || typeof secret !== 'string') return json({ error: 'bad request' }, 400);
-  const old = await env.SHARES.getWithMetadata(key);
-  if (old.value === null) return json({ error: 'not found' }, 404);
-  if (old.metadata?.owner !== await hash(secret)) return json({ error: 'Only the phone/browser that made this link can delete it' }, 403);
+  if (!KEY.test(key)) return json({ error: 'bad request' }, 400);
+  if (!await admin(request, env)) return json({ error: ADMIN_ONLY }, 403);
+  if ((await env.SHARES.get(key)) === null) return json({ error: 'not found' }, 404);
   await Promise.all([key, 'img:' + key, 'ver:' + key].map(k => env.SHARES.delete(k)));
   return json({ deleted: key });
 }
 
 export async function onRequestPost({ request, env }) {
-  const { key: wanted, tree, secret, image, snapshot, base, force } = await request.json().catch(() => ({}));
+  const { key: wanted, tree, secret, image, snapshot, base, force, claim } = await request.json().catch(() => ({}));
   const JPEG = 'data:image/jpeg;base64,'; // optional preview picture, max ~500 KB
   if (image !== undefined && (typeof image !== 'string' || !image.startsWith(JPEG) || image.length > 700_000)) return json({ error: 'bad image' }, 400);
   if (typeof secret !== 'string' || secret.length < 16 || typeof tree !== 'string' || tree.length > 100_000) return json({ error: 'bad request' }, 400);
   try { if (!Array.isArray(JSON.parse(tree).children)) throw 0; } catch { return json({ error: 'not a family tree' }, 400); }
+  if (!await admin(request, env)) return json({ error: ADMIN_ONLY }, 403);
   const owner = await hash(secret), now = Date.now();
   let key = (wanted || '').toLowerCase(), old = { value: null, metadata: null };
   if (key && !KEY.test(key)) return json({ error: 'Use 3–30 letters (a–z), numbers or -' }, 400);
@@ -63,9 +64,8 @@ export async function onRequestPost({ request, env }) {
     if (!key) return json({ error: 'Please try again' }, 503);
   } else {
     old = await env.SHARES.getWithMetadata(key);
-    if (old.value !== null && old.metadata?.owner !== owner) return json({ error: 'This name is taken, try another' }, 409);
+    if (old.value !== null && old.metadata?.owner !== owner && !claim) return json({ error: 'This name is taken, try another' }, 409);
   }
-  if (old.value === null && !await me(request, env)) return json({ error: 'Please sign in with Google to make a new link' }, 401);
   const m = old.metadata || {};
   if (old.value !== null && !force && base !== undefined && m.savedAt && base !== m.savedAt) return json({ error: 'changed', savedAt: m.savedAt }, 409); // edited on another device
   let verAt = m.verAt || 0;

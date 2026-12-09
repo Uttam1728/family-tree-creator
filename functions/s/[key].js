@@ -2,6 +2,16 @@
 // people/generation counts and the tree picture saved at share time.
 const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 
+// Views: one per device per tree per day (cookie), in D1 table views(key, day, n). No DB binding = not counted.
+const BOT = /bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|twitter|skype|linkedin/i;
+async function countView(key, env, request) {
+  const day = new Date().toISOString().slice(0, 10), seen = `v_${key}=${day}`;
+  if (!env.DB || request.headers.get('cookie')?.includes(seen) || BOT.test(request.headers.get('user-agent') || '')
+    || new URL(request.url).searchParams.has('embed')) return null;
+  await env.DB.prepare('INSERT INTO views (key, day, n) VALUES (?, ?, 1) ON CONFLICT (key, day) DO UPDATE SET n = n + 1').bind(key, day).run().catch(() => {});
+  return `${seen}; Path=/s/${key}; Max-Age=86400; Secure; SameSite=Lax`;
+}
+
 export async function onRequestGet({ params, env, request }) {
   const page = await env.ASSETS.fetch(new URL('/create', request.url));
   const key = params.key;
@@ -24,5 +34,8 @@ export async function onRequestGet({ params, env, request }) {
     ${img ? `<meta property="og:image" content="${esc(img)}"><meta property="og:image:type" content="image/jpeg">
     <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">` : ''}`;
-  return new HTMLRewriter().on('head', { element: e => e.append(tags, { html: true }) }).transform(page);
+  const res = new Response(new HTMLRewriter().on('head', { element: e => e.append(tags, { html: true }) }).transform(page).body, page);
+  const c = await countView(key, env, request);
+  if (c) res.headers.append('set-cookie', c);
+  return res;
 }

@@ -9,3 +9,16 @@ id = "4bfff2564ebb4f7ea9d0f45e2be1af39"
 # Google sign-in: OAuth Client ID from Google Cloud Console (public, not a secret). Empty = the Sign in button stays hidden.
 [vars]
 GOOGLE_CLIENT_ID = "541332340656-vc3kiplv8uvhj769v4eujjvmn4nqa9ue.apps.googleusercontent.com"
+# Only this Google account can make, edit or delete trees (and open /admin). Empty = nobody can.
+ADMIN_EMAIL = "ushankradadiya1728@gmail.com"
+
+# People's photos (functions/api/photo/[id].js). Create once: npx wrangler r2 bucket create family-tree-photos
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "family-tree-photos"
+
+# View counts for /s/<key> (table in schema.sql)
+[[d1_databases]]
+binding = "DB"
+database_name = "family-tree-views"
+database_id = "3a70a0fc-5e83-4bb7-84d0-77660d2715a2"
