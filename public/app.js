@@ -32,7 +32,7 @@ const clean = t => {
   if (Number.isInteger(t?.born) && t.born > 1800 && t.born <= thisYear) n.born = t.born;
   if (PH.test(t?.ph)) n.ph = t.ph;
   for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) if (Number.isFinite(t?.[k])) n[k] = t[k];
-  for (const k of ['title', 'subtitle']) if (typeof t?.[k] === 'string') n[k] = t[k];
+  for (const k of ['title', 'subtitle', 'village']) if (typeof t?.[k] === 'string') n[k] = t[k];
   return n;
 };
 // The catalogue owns each tree and its link; legacy keys mirror the open tree.
@@ -53,7 +53,7 @@ let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.pars
 const treeHistories = new Map();
 const treeContext = () => ({ id: currentTreeId, epoch: treeEpoch });
 const sameTree = ctx => ctx.id === currentTreeId && ctx.epoch === treeEpoch;
-const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'born', 'ph', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle']); // only real data, not layout fields
+const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'born', 'ph', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle', 'village']); // only real data, not layout fields
 const save = () => viewKey ? true : saveCurrentTree();
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
 const hist = initialTree && localStorage.getItem('familyTree') !== initialTree.tree ? {} : readStored('familyTreeHistory', {});
@@ -351,9 +351,9 @@ function render() {
   const trunkLen = Math.max(70 + trunk.length * 34, cy1 + 60);
 
   // a strip of sky above the tree is reserved for the family title, so it never covers branches or leaves
-  const titleH = root.title === '' ? 0 : root.subtitle === '' ? 130 : 180;
+  const titleH = root.title === '' ? 0 : (root.subtitle === '' ? 130 : 180) + (root.village ? 46 : 0); // મૂળ ગામ = one more line
   // small trees: make room for the whole title (≈42px per letter at 72px, 18px for the subtitle)
-  const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18) : 0;
+  const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18, (root.village || '').length * 17 + 150) : 0;
   const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
@@ -594,7 +594,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   const title = root.title ?? 'રાદડિયા પરિવાર', subtitle = root.subtitle ?? 'Radadiya Parivar';
   if (titleH) s += `<g id="title" style="cursor:pointer"><text x="${minX + 50}" y="${minY + 95}" font-size="72" font-weight="700" fill="#4a2c12" stroke="#fffaf0" stroke-width="6" stroke-linejoin="round" paint-order="stroke">${esc(title)}</text>`
      + (subtitle ? `<text x="${minX + 54}" y="${minY + 140}" font-size="32" font-style="italic" fill="#6b4a22" stroke="#fffaf0" stroke-width="4" paint-order="stroke" letter-spacing="2">${esc(subtitle)}</text>` : '')
-     + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
+     + (root.village ? `<text x="${minX + 54}" y="${minY + (subtitle ? 186 : 142)}" font-size="30" fill="#4a2c12" stroke="#fffaf0" stroke-width="4" paint-order="stroke">🏡 મૂળ ગામ: ${esc(root.village)}</text>` : '')
+     + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118) + (root.village ? 46 : 0)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
   // credit under the ground: part of the picture, so it shows on screen, shared links and Print/PDF alike
   s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a><a class="privacy" href="/privacy" target="_blank"><tspan> · Privacy</tspan></a></text>`; // clickable on screen and in the PDF; Privacy is screen-only
   s += '<g id="handles"></g></g>';
@@ -672,14 +673,21 @@ new ResizeObserver(() => {
 }).observe(menu);
 // Admin picks a photo: centre-crop to a 256×256 JPEG on the phone (a few KB), upload under a new random id, return the id.
 async function uploadPhoto(file) {
-  const img = await createImageBitmap(file), s = Math.min(img.width, img.height), c = document.createElement('canvas');
-  c.width = c.height = 256;
-  c.getContext('2d').drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, 256, 256);
-  const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
-  const id = [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
-  const r = await fetch('/api/photo/' + id, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: blob }).catch(() => null);
-  if (!r?.ok) throw new Error((await r?.json().catch(() => null))?.error || 'Upload failed, check the internet');
-  return id;
+  const url = URL.createObjectURL(file);
+  try {
+    // an <img> (not createImageBitmap) opens big iPhone camera photos reliably
+    const img = new Image(); img.src = url;
+    await img.decode().catch(() => { throw new Error('Could not open this photo, try another one'); });
+    const w = img.naturalWidth, h = img.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
+    c.width = c.height = 256;
+    c.getContext('2d').drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 256, 256);
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
+    if (!blob) throw new Error('Could not shrink this photo, try another one');
+    const id = [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
+    const r = await fetch('/api/photo/' + id, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: blob }).catch(() => null);
+    if (!r?.ok) throw new Error((await r?.json().catch(() => null))?.error || (r ? `Upload failed (${r.status})` : 'Upload failed, check the internet'));
+    return id;
+  } finally { URL.revokeObjectURL(url); }
 }
 function openMenu(n, x, y) {
   if (viewKey) return;
@@ -693,7 +701,7 @@ function openMenu(n, x, y) {
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
     ${n !== root ? `<label class="r girl"><input id="mGirl" type="checkbox" ${n.girl ? 'checked' : ''}> દીકરી (girl)</label>` : ''}
     <div class="f">Photo<span class="r" style="font-weight:400"><img id="mPhImg" class="mph" alt=""${n.ph ? ` src="${photoURL(n.ph)}"` : ' hidden'}>
-      <label class="btn"><input id="mPh" type="file" accept="image/*" hidden>📷 <span id="mPhT">${n.ph ? 'Change' : 'Add photo'}</span></label>
+      <label class="btn"><input id="mPh" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">📷 <span id="mPhT">${n.ph ? 'Change' : 'Add photo'}</span></label>
       <button id="mPhX" type="button"${n.ph ? '' : ' hidden'}>✕ Remove</button></span><small id="mPhS"></small></div>
     <label class="f">Age <small style="font-weight:400">(optional · used for મોટા/નાના)</small><input id="mAge" type="number" inputmode="numeric" min="0" max="130" placeholder="e.g. 38" value="${ageOf(n) ?? ''}"></label>
     <div id="mSons" class="f">Children${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
@@ -779,8 +787,9 @@ function openTitle(x, y) {
   menu.innerHTML = `
     <label class="f">Title<input id="tTitle" value="${esc(root.title ?? 'રાદડિયા પરિવાર')}"></label>
     <label class="f">Subtitle<input id="tSub" value="${esc(root.subtitle ?? 'Radadiya Parivar')}" placeholder="(optional)"></label>
+    <label class="f">મૂળ ગામ (native village)<input id="tVil" value="${esc(root.village ?? '')}" placeholder="(optional) e.g. મોટા આંકડિયા, અમરેલી"></label>
     <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
-  const save = () => { root.title = document.getElementById('tTitle').value.trim(); root.subtitle = document.getElementById('tSub').value.trim(); closeMenu(); update(); };
+  const save = () => { root.title = document.getElementById('tTitle').value.trim(); root.subtitle = document.getElementById('tSub').value.trim(); root.village = document.getElementById('tVil').value.trim(); if (!root.village) delete root.village; closeMenu(); update(); };
   document.getElementById('mClose').onclick = closeMenu;
   document.getElementById('mSave').onclick = save;
   menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter') { e.preventDefault(); save(); } };
