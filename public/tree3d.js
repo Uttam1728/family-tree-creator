@@ -1,0 +1,835 @@
+// 3D view for read links: /s/<key>?3d. Loaded only for those links (see create.html).
+// Takes the tree the app has already drawn (#svg + the painted leaves #folc) and builds it in 3D:
+// round wood along every branch (width measured from the drawing), 3D named leaves, names laid on top.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
+
+const off = () => { document.documentElement.classList.remove('d3'); document.getElementById('t3d')?.remove(); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// wait for the app: data loaded and the leaves painted (the loader goes away then)
+while (!document.getElementById('loader')?.classList.contains('done')) await wait(150);
+await wait(50);
+
+const PHONE = matchMedia('(pointer: coarse)').matches || innerWidth <= 700;
+let renderer;
+try { renderer = new THREE.WebGLRenderer({ antialias: !PHONE, alpha: true }); }
+catch { off(); throw new Error('no WebGL: showing the flat tree'); }   // old phone: the flat tree stays
+
+const live = document.getElementById('svg');
+const W = +live.getAttribute('width'), H = +live.getAttribute('height');
+const m = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)/.exec(live.querySelector(':scope > g').getAttribute('transform'));
+const TX = +m[1], TY = +m[2];
+const toW = (x, y) => new THREE.Vector3(x + TX - W / 2, H / 2 - (y + TY), 0);   // drawing -> world, y up, centred
+
+// people, numbered like the drawing's data-i (depth first, eldest first)
+const nodes = [];
+(function walk(n, par) { const me = { person: n, par, i: nodes.length, kids: n.children.length, girl: !!n.girl }; nodes.push(me); n.children.forEach(c => walk(c, me)); })(root, null);
+
+// a hidden copy of the drawing, only to measure branch lines and wood widths
+const meas = live.cloneNode(true);
+meas.removeAttribute('id');
+meas.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none';
+document.body.appendChild(meas);
+const woodPaths = key => [...meas.querySelectorAll(`[data-b="${key}"]`)].flatMap(e => e.tagName === 'path' ? [e] : [...e.querySelectorAll('path')]);
+const pt = new DOMPoint();
+const inside = (paths, x, y) => { pt.x = x; pt.y = y; return paths.some(e => e.isPointInFill(pt)); };
+function halfWidth(paths, x, y, nx, ny) {      // half the drawn wood's width at (x,y) across (nx,ny)
+  if (!inside(paths, x, y)) return 0;
+  const side = s => { let lo = 0, hi = 140; for (let k = 0; k < 9; k++) { const mid = (lo + hi) / 2; inside(paths, x + nx * mid * s, y + ny * mid * s) ? lo = mid : hi = mid; } return lo; };
+  return (side(1) + side(-1)) / 2;
+}
+
+// ---------- page: our own layer over the app (header and dock stay on top) ----------
+const box = document.createElement('div');
+box.id = 't3d';
+box.innerHTML = `<div class="zoom3"><button data-z="in" aria-label="નજીક">+</button><div class="track"><input type="range" min="0" max="100" step="0.5" aria-label="ઝૂમ"></div><button data-z="out" aria-label="દૂર">−</button><button data-z="home" aria-label="આખું વૃક્ષ" class="home">⤢</button></div>`;
+document.body.appendChild(box);
+const bw = () => box.clientWidth, bh = () => box.clientHeight;   // the 3D view = the space between the top and the bottom bar
+renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.5 : 2));
+renderer.setSize(bw(), bh());
+renderer.shadowMap.enabled = !PHONE;                       // shadows = a second drawing pass: computers only
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+box.prepend(renderer.domElement);
+const css = new CSS3DRenderer();
+css.setSize(bw(), bh());
+css.domElement.className = 'names3';
+box.appendChild(css.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, bw() / bh(), 10, 20000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.minAzimuthAngle = -THREE.MathUtils.degToRad(40);
+controls.maxAzimuthAngle = THREE.MathUtils.degToRad(40);
+controls.minPolarAngle = THREE.MathUtils.degToRad(62);
+controls.maxPolarAngle = THREE.MathUtils.degToRad(98);
+controls.screenSpacePanning = true;
+// like the flat tree and maps: drag = move. Turn = two fingers, right-drag, Shift+drag, or tilting the phone.
+controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+controls.zoomSpeed = 1; // pinch follows the ratio between finger distances, like the flat view
+
+// Neutral light keeps the flat tree's palette while the bark and leaf shapes still catch light.
+scene.add(new THREE.AmbientLight(0xffffff, 2.35));
+const sun = new THREE.DirectionalLight(0xffffff, 1.15);
+sun.position.set(W * 0.5, H * 0.9, W * 0.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -W * 0.8, right: W * 0.8, top: H * 0.9, bottom: -H * 0.9, near: 10, far: W * 4 });
+scene.add(sun);
+
+// bark = the app's own bark picture
+const ROOT_FLARE = 0.35, ROOTS = 7;                                // trunk widening at the ground, number of roots
+const BARK_TILE = 128, WOOD = 1.15, LEAF_CURL = 0.035;
+const barkTex = new THREE.TextureLoader().load(meas.querySelector('#barkp image')?.getAttribute('href') || '');
+barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
+barkTex.colorSpace = THREE.SRGBColorSpace;
+barkTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+// bumpy bark: a relief (normal) map drawn here, 256×256, tiles both ways. Ridges run along the branch (texture v),
+// so the light catches them like real bark; a few deeper cracks between ridges.
+const barkBump = (() => {
+  const S = 256, hgt = new Float32Array(S * S), rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
+  const waves = Array.from({ length: 9 }, (_, k) => ({ f: [3, 5, 7, 9, 12, 16, 21, 27, 34][k], a: 1 / (1 + k * 0.6), ph: rnd() * 6.28, wob: rnd() * 0.6, wf: 1 + Math.floor(rnd() * 3) }));
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S;
+    let h = 0;
+    for (const w of waves) h += w.a * Math.sin(2 * Math.PI * (w.f * u + w.wob * Math.sin(2 * Math.PI * w.wf * v)) + w.ph);
+    hgt[y * S + x] = h - 1.6 * Math.max(0, Math.sin(2 * Math.PI * (6 * u + 0.15 * Math.sin(2 * Math.PI * 2 * v)))) ** 8;   // cracks
+  }
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), img = g.createImageData(S, S), at = (x, y) => hgt[((y + S) % S) * S + (x + S) % S];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = (at(x + 1, y) - at(x - 1, y)) * 2.2, dy = (at(x, y + 1) - at(x, y - 1)) * 2.2, l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
+    img.data[o] = (-dx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (-dy / l * 0.5 + 0.5) * 255; img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = barkTex.anisotropy;
+  return t;
+})();
+const BUMP = 1.1;                                                     // how deep the bark ridges look (0 = smooth)
+const bark = new THREE.MeshStandardMaterial({ map: barkTex, normalMap: barkBump, normalScale: new THREE.Vector2(BUMP, BUMP),
+  roughness: 0.88, vertexColors: true, side: THREE.DoubleSide });
+const stemMat = new THREE.MeshStandardMaterial({ color: 0x6b4a22, roughness: 0.88 });
+
+// round tube along points (z=0) with a radius per point; its front sits at z=0, under the names; both ends closed
+function tube(pts, radii, RS = 16, shade = null) {
+  const pos = [], uv = [], idx = [], col = [], Z = new THREE.Vector3(0, 0, 1), v = new THREE.Vector3();
+  let along = 0;
+  for (let j = 0; j < pts.length; j++) {
+    const a = pts[Math.max(0, j - 1)], b = pts[Math.min(pts.length - 1, j + 1)];
+    const t = b.clone().sub(a).setZ(0).normalize(), n = new THREE.Vector3(-t.y, t.x, 0);
+    const r = radii[j], c = pts[j].clone().addScaledVector(Z, -r);
+    if (j) along += pts[j].distanceTo(pts[j - 1]);
+    for (let k = 0; k <= RS; k++) {
+      const ang = k / RS * Math.PI * 2;
+      v.copy(c).addScaledVector(n, Math.cos(ang) * r).addScaledVector(Z, Math.sin(ang) * r);
+      pos.push(v.x, v.y, v.z);
+      uv.push(k / RS * Math.max(0.3, 2 * Math.PI * r / BARK_TILE), along / BARK_TILE);
+      const sh = shade ? shade[j] : 1; col.push(sh, sh, sh);
+    }
+  }
+  for (let j = 0; j < pts.length - 1; j++) for (let k = 0; k < RS; k++) {
+    const a = j * (RS + 1) + k, b = a + RS + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  [[0, 1], [pts.length - 1, -1]].forEach(([j, side]) => {
+    const c = pts[j].clone().addScaledVector(Z, -radii[j]), mid = pos.length / 3;
+    pos.push(c.x, c.y, c.z); uv.push(0.5, 0.5); const sh = shade ? shade[j] : 1; col.push(sh, sh, sh);
+    for (let k = 0; k < RS; k++) { const a = j * (RS + 1) + k; side > 0 ? idx.push(mid, a + 1, a) : idx.push(mid, a, a + 1); }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+function roundEnd(pts, r, len = 1, keepCenter = false) {
+  const n = pts.length, dir = pts[n - 1].clone().sub(pts[Math.max(0, n - 3)]).normalize(), re = r[n - 1], end = pts[n - 1];
+  for (const deg of [25, 45, 62, 76, 87]) {
+    const a = THREE.MathUtils.degToRad(deg);
+    const radius = Math.max(0.4, re * Math.cos(a));
+    const point = end.clone().addScaledVector(dir, re * Math.sin(a) * len);
+    if (keepCenter) point.z += radius - re; // round back into the wood as the cap closes
+    pts.push(point);
+    r.push(radius);
+  }
+}
+// darker forks (like real wood shadowed inside its joints): 1 = normal, lower = darker near the start / end
+function forkShade(pts, r, atStart, atEnd, strength = FORK_DARK) {
+  let s = 0; const d = [0]; for (let j = 1; j < pts.length; j++) d.push(s += pts[j].distanceTo(pts[j - 1]));
+  return d.map((x, j) => 1 - (atStart ? strength * Math.exp(-x / (r[0] * 1.6)) : 0) - (atEnd ? strength * 0.8 * Math.exp(-(s - x) / (r.at(-1) * 1.6)) : 0));
+}
+const FORK_DARK = 0.45;                                               // how dark the inside of a fork gets (0 = off)
+const smooth = a => a.map((r, j) => (a[Math.max(0, j - 1)] + 2 * r + a[Math.min(a.length - 1, j + 1)]) / 4);
+// every wood piece remembers its person (taps) and generation (grow); it's moved so it grows out of `from` when scaled
+const pieces = [];
+function addMesh(geo, from, i, gen) {
+  geo.translate(-from.x, -from.y, -from.z);
+  const ms = new THREE.Mesh(geo, bark);
+  ms.position.copy(from); ms.castShadow = ms.receiveShadow = true;
+  ms.userData = { i, gen };
+  scene.add(ms); pieces.push(ms);
+  return ms;
+}
+const genOf = p => { let g = 0; for (let q = p; q.par; q = q.par) g++; return g; };
+
+// trunk: from the fork (0,0) straight down to the ground, as wide as drawn, with a dome on top
+const trunkPaths = woodPaths('t');
+let groundY = 0;
+for (let y = 0; y < 3000; y += 4) if (inside(trunkPaths, 0, y)) groundY = y;
+
+// The experimental modes change the base widths. All modes share the same fork and name fit.
+const woodMode = new URLSearchParams(location.search).get('wood');
+const flatWidths = woodMode !== 'gen' && woodMode !== 'family';
+const fork = nodes[geo.fork.i];
+const branches = nodes.filter(({ person }) => person.fan && person.d > 0);
+const trunkR = (() => { let r = 8; for (let y = 0; y <= groundY * 0.3; y += 8) r = Math.max(r, halfWidth(trunkPaths, 0, y, 1, 0)); return r; })();
+const nameMeasure = document.createElement('canvas').getContext('2d');
+nameMeasure.textBaseline = 'middle';
+for (const path of live.querySelectorAll(':scope > g > [data-i] > text.lbl > textPath')) {
+  const p = nodes[+path.parentElement.parentElement.dataset.i];
+  const style = getComputedStyle(path.parentElement);
+  nameMeasure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const ink = nameMeasure.measureText(path.firstChild?.textContent || '');
+  const height = Math.max(parseFloat(style.fontSize), 2 * ink.actualBoundingBoxAscent, 2 * ink.actualBoundingBoxDescent);
+  p.nameRadius = (height + parseFloat(style.strokeWidth) + 4) / 2;
+}
+const branchRadii = new Map();
+const firstGen = genOf(fork) + 1;
+for (const p of [...branches].reverse()) {
+  const base = flatWidths ? p.person.w / 2
+    : woodMode === 'gen' ? trunkR * WOOD * 0.8 * 0.78 ** (genOf(p) - firstGen)
+    : trunkR * WOOD * Math.sqrt(p.person.n / fork.person.n);
+  branchRadii.set(p, Math.max(base, p.nameRadius || 0, radiusForChildren(p)));
+}
+function radiusForChildren(p) {
+  return Math.max(0, ...p.person.children.map(child => branchRadii.get(nodes[child.i]) + MIN_PARENT_WIDTH_GAP / 2));
+}
+
+{
+  const pts = [], rs = [];
+  for (let y = 0; y <= groundY; y += 8) { pts.push(toW(0, y)); rs.push(Math.max(8, halfWidth(trunkPaths, 0, y, 1, 0))); }
+  pts.reverse(); rs.reverse();
+  const tr = smooth(smooth(rs));
+  // the flat drawing's trunk already spreads wide at the ground (a flat skirt); as a round tube that's a bulb.
+  // Use the width from higher up the trunk, then add our own gentle flare below.
+  const rMid = tr[Math.round(tr.length * 0.45)];
+  for (let j = 0; j < tr.length; j++) tr[j] = Math.min(tr[j], rMid * (1 + 0.12 * (1 - j / tr.length)));
+  const topRadius = Math.max(tr.at(-1), fork.person.w / 2, radiusForChildren(fork));
+  branchRadii.set(fork, topRadius);
+  const rise = topRadius - tr.at(-1);
+  pts.forEach((point, j) => {
+    const blend = Math.max(0, 1 - (pts.at(-1).y - point.y) / (topRadius * 3));
+    tr[j] += rise * blend ** 2;
+  });
+  // root flare: the trunk spreads wider for the last stretch into the ground
+  const rBase = tr[0], flareH = rBase * 1.5;                       // concave flare: spreads most right at the ground, no bulb
+  pts.forEach((q, j) => { const h = q.y - pts[0].y; if (h < flareH) tr[j] *= 1 + ROOT_FLARE * (1 - h / flareH) ** 3.5; });
+  // the widest ring goes under the grass (sitting on top of it showed as a round rim)
+  pts.unshift(pts[0].clone().setY(pts[0].y - rBase * 0.5)); tr.unshift(tr[0] * 1.08);
+  // one piece: the trunk itself rounds off at the top (a separate dome left a seam where the two met)
+  roundEnd(pts, tr, 0.8, true);                                         // low, flat top: hidden by the branches, no bump between them
+  const sh = forkShade(pts, tr, false, true).map((x, j) => x - 0.25 * Math.exp(-(pts[j].y - pts[0].y) / (rBase * 0.6)));   // dark at the foot too
+  addMesh(tube(pts, tr, 32, sh), pts[0].clone(), 0, 0);
+  // roots: wavy, tapering arms that start deep inside the trunk (no ring where they meet it), run out over the
+  // ground and dive into it (the tip ends under the grass, no spike), all round the trunk
+  const foot = pts[1].clone().setZ(-rBase);                        // ground level (pts[0] is the sunk foot)
+  for (let k = 0; k < ROOTS; k++) {
+    const a = (k + 0.5) / ROOTS * Math.PI * 2 + 0.35 + Math.sin(k * 2.3) * 0.25;
+    const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), side = new THREE.Vector3(-out.z, 0, out.x);
+    const len = rBase * (2.0 + ((k * 7) % 5) * 0.22), wig = rBase * 0.18 * (k % 2 ? 1 : -1);
+    const at = (d, h, w = 0) => foot.clone().addScaledVector(out, d).addScaledVector(side, w).setY(foot.y + h);
+    const curve = new THREE.CatmullRomCurve3([at(0, rBase * 0.9), at(rBase * 0.7, rBase * 0.55), at(rBase * 1.2, rBase * 0.18, wig),
+      at(len * 0.75, rBase * 0.02, -wig * 0.6), at(len, -rBase * 0.35, wig * 0.3)]);
+    const SEG = 28, RAD = 12, g = new THREE.TubeGeometry(curve, SEG, 1, RAD), pp = g.attributes.position, vv = new THREE.Vector3();
+    for (let i = 0; i <= SEG; i++) {                                    // thick where it leaves the trunk, slim where it dives in
+      const t = i / SEG, c = curve.getPointAt(t), rr = rBase * 0.3 * (1 - 0.8 * t) * (1 + 0.6 * Math.max(0, 1 - t * 4));
+      for (let j = 0; j <= RAD; j++) { const q = i * (RAD + 1) + j; vv.fromBufferAttribute(pp, q).sub(c).multiplyScalar(rr).add(c); pp.setXYZ(q, vv.x, vv.y, vv.z); }
+    }
+    g.computeVertexNormals();
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(pp.count * 3).fill(0.82), 3));
+    addMesh(g, foot.clone(), 0, 0);
+  }
+}
+
+const tipLeafShape = new THREE.Shape();
+tipLeafShape.moveTo(0, 0);
+tipLeafShape.bezierCurveTo(8, 6, 22, 7, 34, 0);
+tipLeafShape.bezierCurveTo(22, -5, 8, -5, 0, 0);
+const tipLeafGeometry = new THREE.ShapeGeometry(tipLeafShape, 8);
+for (const p of branches) {
+  const curve = new THREE.CubicBezierCurve3(...p.person.P.map(([x, y]) => toW(x, y)));
+  const length = curve.getLength();
+  if (!length) continue;
+  const segments = Math.max(12, Math.min(64, Math.round(length / 8)));
+  const pts = curve.getPoints(segments);
+  const origin = pts[0].clone();
+  const start = branchRadii.get(p.par), end = branchRadii.get(p);
+  const r = pts.map((_, j) => branchWidthAt(start, end, j / segments));
+  const generation = genOf(p);
+  const tips = !p.kids && !p.person.leaf ? p.person.tipTwigs : null;
+  for (const [index, tip] of (tips || []).entries()) {
+    const curve = new THREE.CubicBezierCurve3(...tip.points.map(([x, y]) => toW(x, y)));
+    const points = curve.getPoints(12);
+    const radii = points.map((_, j) => THREE.MathUtils.lerp(index ? tip.width / 2 : end, tip.tipWidth / 2, j / 12));
+    if (index === 0) {
+      pts.push(...points.slice(1)); r.push(...radii.slice(1));
+    } else {
+      const tipOrigin = points[0].clone();
+      roundEnd(points.reverse(), radii.reverse(), 0.8, true);
+      points.reverse(); radii.reverse();
+      roundEnd(points, radii, 1, true);
+      addMesh(tube(points, radii, 8), tipOrigin, p.i, generation);
+    }
+    const cluster = new THREE.Group();
+    for (const [angle, hue, lightness] of tip.leaves) {
+      const color = new THREE.Color().setHSL(hue / 360, 0.5, lightness / 100, THREE.SRGBColorSpace);
+      const leaf = new THREE.Mesh(tipLeafGeometry, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+      leaf.rotation.z = -THREE.MathUtils.degToRad(angle);
+      leaf.scale.setScalar(0.9);
+      cluster.add(leaf);
+    }
+    cluster.position.copy(curve.v3).setZ(0.5);
+    cluster.userData = { i: p.i, gen: generation + 1 };
+    scene.add(cluster); pieces.push(cluster);
+  }
+  // Rounded ends meet at the shared radius and overlap without an exposed flat face.
+  roundEnd(pts.reverse(), r.reverse(), 0.8, true);
+  pts.reverse(); r.reverse();
+  roundEnd(pts, r, p.kids ? 0.8 : 1, true);
+  const shade = forkShade(pts, r, true, p.kids > 0, 0.18);
+  addMesh(tube(pts, r, start > 20 ? 20 : 12, shade), origin, p.i, generation);
+}
+
+// 3D named leaves: the app's leaf outline, curled, at the drawing's place/angle/size
+const leafShape = new THREE.Shape();
+leafShape.moveTo(-46, 0); leafShape.bezierCurveTo(-30, 19, 10, 24, 52, 3); leafShape.bezierCurveTo(16, -18, -28, -17, -46, 0);
+const leafZ = x => -0.0025 * (x - 3) ** 2 + 6;
+const oneLeaf = (() => {
+  const g = new THREE.ShapeGeometry(leafShape, 16), p = g.attributes.position, uv = g.attributes.uv;
+  g.computeBoundingBox();
+  const { min, max } = g.boundingBox;
+  for (let k = 0; k < p.count; k++) {
+    const x = p.getX(k), y = p.getY(k);
+    p.setZ(k, -LEAF_CURL * y * y + leafZ(x));
+    // Each half uses one of the flat SVG's leaf gradients, meeting along the vein.
+    uv.setXY(k, 0.5, 0.5 + 0.5 * (y / (y > 0 ? max.y : -min.y)));
+  }
+  g.computeBoundingBox();
+  g.computeVertexNormals();
+  return g;
+})();
+function leafMaterial(upper, lower) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1; canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  for (const [half, id] of [upper, lower].entries()) {
+    const top = half * 32;
+    const gradient = ctx.createLinearGradient(0, top, 0, top + 32);
+    for (const stop of meas.querySelectorAll(`#${id} stop`)) {
+      gradient.addColorStop(Number(stop.getAttribute('offset')), stop.getAttribute('stop-color'));
+    }
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, top, 1, 32);
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map, roughness: 0.8, side: THREE.DoubleSide });
+}
+const leafMat = leafMaterial('lfu', 'lfd');
+const girlMat = leafMaterial('pku', 'pkd');
+const veinMat = new THREE.MeshStandardMaterial({ color: 0x5f9a3c, roughness: 0.8 });
+const girlVeinMat = new THREE.MeshStandardMaterial({ color: 0xd47a98, roughness: 0.8 });
+const veinPts = []; for (let x = -42; x <= 48; x += 6) veinPts.push(new THREE.Vector3(x, 0, leafZ(x) + 0.6));
+const veinGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(veinPts), 24, 0.8, 5);
+const stemGeo = new THREE.CylinderGeometry(1.3, 1.6, 16, 6).rotateZ(Math.PI / 2).translate(-53, 0, leafZ(-46));
+meas.querySelectorAll(':scope > g > [data-i][transform*="rotate"]').forEach(el => {
+  const t = el.getAttribute('transform');
+  const tr = /translate\(([-\d.e]+)[ ,]+([-\d.e]+)/.exec(t), ro = /rotate\(([-\d.e]+)/.exec(t), sc = /scale\(([-\d.e]+)/.exec(t);
+  if (!tr) return;
+  const p = nodes[+el.getAttribute('data-i')];
+  const leaf = new THREE.Group(), blade = new THREE.Mesh(oneLeaf, p?.girl ? girlMat : leafMat);
+  blade.castShadow = true;
+  leaf.add(blade, new THREE.Mesh(veinGeo, p?.girl ? girlVeinMat : veinMat), new THREE.Mesh(stemGeo, stemMat));
+  leaf.position.copy(toW(+tr[1], +tr[2]));
+  leaf.rotation.z = -THREE.MathUtils.degToRad(ro ? +ro[1] : 0);
+  leaf.scale.setScalar(sc ? +sc[1] : 1);
+  leaf.userData = { i: p?.i, gen: p ? genOf(p) + 1 : 9, keepScale: leaf.scale.clone() };
+  scene.add(leaf); pieces.push(leaf);
+});
+
+let folMesh;
+// background leaves = the app's own painting (#folc), copied (phones: max 3072 px wide, to save memory)
+{
+  const folc = document.getElementById('folc');
+  const maxW = Math.min(PHONE ? 3072 : 8192, renderer.capabilities.maxTextureSize);
+  const k = Math.min(1, maxW / Math.max(1, folc.width));
+  const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(folc.width * k)); c.height = Math.max(1, Math.round(folc.height * k));
+  c.getContext('2d').drawImage(folc, 0, 0, c.width, c.height);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const fol = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  fol.position.z = -70; fol.renderOrder = -1;
+  scene.add(fol); folMesh = fol;
+}
+const gy = toW(0, groundY).y;
+const groundFade = document.createElement('canvas');
+groundFade.width = groundFade.height = 128;
+const groundCtx = groundFade.getContext('2d');
+const fade = groundCtx.createRadialGradient(64, 64, 12, 64, 64, 60);
+fade.addColorStop(0, '#fff');
+fade.addColorStop(0.45, '#ddd');
+fade.addColorStop(1, '#000');
+groundCtx.fillStyle = fade;
+groundCtx.fillRect(0, 0, 128, 128);
+const ground = new THREE.Mesh(new THREE.CircleGeometry(W * 3, 64), new THREE.MeshStandardMaterial({
+  color: 0xe3f3d0, roughness: 1, alphaMap: new THREE.CanvasTexture(groundFade), transparent: true, alphaTest: 0.01
+}));
+ground.rotation.x = -Math.PI / 2; ground.position.y = gy - 2; ground.receiveShadow = true;
+// Draw the faded ground before the transparent canopy so it cannot tint leaves in front of it.
+ground.renderOrder = folMesh.renderOrder - 1;
+scene.add(ground);
+
+// Scatter small tufts across the base in one mesh, with no extra shadow pass.
+{
+  let seed = 52;
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+  const positions = [], colors = [];
+  const base = new THREE.Color(0x779853), tip = new THREE.Color(0xb6cb8f), shade = new THREE.Color();
+  function vertex(x, y, z, t) {
+    positions.push(x, y, z);
+    shade.copy(base).lerp(tip, t);
+    colors.push(shade.r, shade.g, shade.b);
+  }
+  const spread = Math.max(250, W * 0.24);
+  for (let tuft = 0; tuft < 110; tuft++) {
+    const angle = random() * Math.PI * 2, radius = 0.14 + 0.86 * Math.sqrt(random());
+    const x = Math.cos(angle) * spread * radius;
+    const z = Math.sin(angle) * spread * 0.52 * radius;
+    for (let blade = 0; blade < 4; blade++) {
+      const direction = random() * Math.PI * 2;
+      const dx = Math.cos(direction), dz = Math.sin(direction);
+      const bx = x + dx * random() * 8, bz = z + dz * random() * 8;
+      const height = 10 + random() * 16, width = 1.2 + random() * 1.5;
+      const bendX = bx + dx * 0.7 * height, bendZ = bz - dz * 0.7 * height;
+      const y = ground.position.y;
+      vertex(bx - dz * width, y, bz + dx * width, 0);
+      vertex(bx + dz * width, y, bz - dx * width, 0);
+      vertex(bendX, y + height, bendZ, 1);
+    }
+  }
+  const grass = new THREE.BufferGeometry();
+  grass.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  grass.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  scene.add(new THREE.Mesh(grass, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+}
+
+// names + photos + the gold highlight (#hl) + "મારા સંબંધ" tags + the family-name heading (#title):
+// the drawing itself without its wood and flat leaves, laid on the front of the wood. It follows the live drawing,
+// so whatever the flat tree shows after a tap, a search or "આ હું છું" shows here too.
+const ov = live.cloneNode(false);
+ov.removeAttribute('id');
+function keepNameDrawing(fresh) {
+  fresh.querySelectorAll('#handles,.ps-far').forEach(e => e.remove());         // .ps-far = zoomed-out photo dots
+  const og = fresh.querySelector(':scope > g');
+  [...og.children].forEach(c => { if (c.tagName !== 'defs' && !c.matches('[data-i],#hl,#title')) c.remove(); });
+  og.querySelectorAll(':scope > [data-i][transform*="rotate"] > path').forEach(p => p.remove());
+}
+function syncNames() {
+  const fresh = live.cloneNode(true);
+  keepNameDrawing(fresh);
+  ov.replaceChildren(...fresh.childNodes);
+}
+syncNames();
+let syncT = 0;
+new MutationObserver(() => { clearTimeout(syncT); syncT = setTimeout(syncNames, 60); })
+  .observe(live, { subtree: true, childList: true, attributes: true, characterData: true });
+const names = new CSS3DObject(ov);
+ov.style.pointerEvents = 'none';                                // (CSS3DObject turns it on; drags must reach the 3D view)
+names.position.z = 1;
+scene.add(names);
+let sharpNow = 0, sharpT = 0;
+function sharpen() {                                            // redraw names as sharp as this zoom needs
+  const d = camera.position.distanceTo(controls.target);
+  const pxPerUnit = bh() / (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  // ponytail: capped at 6× / ~8000 px per side (browser layer limits); tile the drawing if ever needed
+  const k = Math.min(6, 8000 / Math.max(W, H), Math.max(1, Math.ceil(pxPerUnit * devicePixelRatio * 2) / 2));
+  if (k === sharpNow) return;
+  sharpNow = k;
+  ov.setAttribute('width', W * k); ov.setAttribute('height', H * k);
+  names.scale.setScalar(1 / k);
+}
+controls.addEventListener('change', () => { clearTimeout(sharpT); sharpT = setTimeout(sharpen, 250); });
+
+// ---------- camera, zoom bar, phone tilt ----------
+function home() {
+  const top = 70, bottom = 20, free = Math.max(0.5, (bh() - top - bottom) / bh());   // room for the header
+  const bar = box.querySelector('.zoom3').offsetWidth + 16;           // keep the tree clear of the zoom bar on the right
+  const freeW = Math.max(0.6, (bw() - bar) / bw());
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const fit = Math.max(H / 2 / free, (W / 2) / (camera.aspect * freeW)) / tan * 1.05;
+  const unitsPerPx = 2 * tan * fit / bh();
+  const shift = (bottom - top) / 2 * unitsPerPx, shiftX = bar / 2 * unitsPerPx;
+  controls.target.set(shiftX, -shift, 0);
+  camera.position.set(shiftX, -shift, fit);
+  controls.minDistance = fit * 0.12; controls.maxDistance = fit * 1.6;
+  controls.update();
+}
+home(); sharpen();
+
+const zBar = box.querySelector('input');
+const camDist = () => camera.position.distanceTo(controls.target);
+const distToBar = d => 100 * Math.log(controls.maxDistance / d) / Math.log(controls.maxDistance / controls.minDistance);
+const barToDist = v => controls.maxDistance * Math.pow(controls.minDistance / controls.maxDistance, v / 100);
+let zoomGoal = null, zDrag = false;
+function zoomTo(d) {
+  d = THREE.MathUtils.clamp(d, controls.minDistance, controls.maxDistance);
+  const offset = camera.position.clone().sub(controls.target).setLength(d);   // direction first, then move
+  camera.position.copy(controls.target).add(offset);
+}
+let wheelDelta = 0, wheelPoint;
+renderer.domElement.addEventListener('wheel', event => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  wheelDelta += event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+  if (!wheelPoint) requestAnimationFrame(() => {
+    const before = camDist();
+    zoomGoal = null; glide = null;
+    zoomTo(before / wheelZoomFactor(wheelDelta));
+    const scale = (before - camDist()) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const shift = new THREE.Vector3(wheelPoint.x * camera.aspect * scale, wheelPoint.y * scale, 0).applyQuaternion(camera.quaternion);
+    camera.position.add(shift); controls.target.add(shift);
+    controls.update();
+    wheelPoint = null; wheelDelta = 0;
+  });
+  const bounds = renderer.domElement.getBoundingClientRect();
+  wheelPoint = { x: (event.clientX - bounds.left) / bounds.width * 2 - 1, y: 1 - (event.clientY - bounds.top) / bounds.height * 2 };
+}, { capture: true, passive: false });
+zBar.addEventListener('pointerdown', () => zDrag = true);
+addEventListener('pointerup', () => zDrag = false);
+zBar.addEventListener('input', () => { zoomGoal = null; zoomTo(barToDist(+zBar.value)); });
+box.querySelector('[data-z="in"]').onclick = () => zoomGoal = camDist() / 1.4;
+box.querySelector('[data-z="out"]').onclick = () => zoomGoal = camDist() * 1.4;
+box.querySelector('[data-z="home"]').onclick = () => { zoomGoal = null; home(); };
+controls.addEventListener('start', () => zoomGoal = null);
+
+let tilt = null, touching = 0, asked = false;
+renderer.domElement.addEventListener('pointerdown', () => { touching++; askTilt(); });
+addEventListener('pointerup', () => touching = Math.max(0, touching - 1));
+addEventListener('pointercancel', () => touching = Math.max(0, touching - 1));
+function askTilt() {                                            // iPhone asks once, on the first touch
+  if (asked || !window.DeviceOrientationEvent || !matchMedia('(pointer: coarse)').matches) return;
+  asked = true;
+  const on = () => addEventListener('deviceorientation', e => {
+    if (e.gamma == null) return;
+    tilt = { az: THREE.MathUtils.degToRad(THREE.MathUtils.clamp(e.gamma * 1.1, -40, 40)),
+             pol: THREE.MathUtils.degToRad(90 - THREE.MathUtils.clamp((e.beta - 45) * 0.6, -8, 28)) };
+  });
+  if (DeviceOrientationEvent.requestPermission) DeviceOrientationEvent.requestPermission().then(r => r === 'granted' && on()).catch(() => {});
+  else on();
+}
+const sph = new THREE.Spherical(), o = new THREE.Vector3();
+
+// ---------- taps: same as the flat tree (card, relationship, find-pick, double tap on "me") ----------
+// Hit test: the names layer first (exactly what the flat tree uses), else the 3D wood/leaf under the finger.
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+// the app's own person objects, same order as data-i (app.js keeps them in a global `nodes`, not on window)
+const nodes3 = (() => { const a = []; (function w(n) { a.push(n); n.children.forEach(w); })(root); return a; })();
+let downAt = null, lastMeTap3 = null;
+renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; glide = null; growT = null; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 8 || e.button > 0) return;
+  downAt = null;
+  ov.classList.add('hit');                                       // names answer taps only for this one check
+  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-i]');
+  ov.classList.remove('hit');
+  let i = el && ov.contains(el) ? +el.getAttribute('data-i') : null;
+  if (i === null) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = ray.intersectObjects(pieces, true).find(h => { for (let q = h.object; q; q = q.parent) if (q.userData?.i !== undefined) return true; });
+    for (let q = hit?.object; q && i === null; q = q.parent) if (q.userData?.i !== undefined) i = q.userData.i;
+  }
+  const n = i !== null ? nodes3[i] : null;
+  if (!n) { closeMenu(); return; }
+  if (menu.dataset.mode === 'find' && menu.style.display !== 'none') return findTap(n);
+  if (meNode() === n) {                                           // double tap on "me" = back to the whole tree
+    if (lastMeTap3?.n === n && performance.now() - lastMeTap3.at < 500) { lastMeTap3 = null; return setMe(null); }
+    lastMeTap3 = { n, at: performance.now() };
+  } else lastMeTap3 = null;
+  tapPerson(n);
+});
+
+// ---------- camera glides wherever the flat tree would (tap, search, "આ હું છું") ----------
+let glide = null;
+const flatFly = window.flyTo;
+window.flyTo = (pts, keepZoom) => {
+  flatFly(pts, keepZoom);
+  const ps = pts.map(([x, y]) => toW(x, y)), c = ps.reduce((a, b) => a.add(b), new THREE.Vector3()).divideScalar(ps.length);
+  const span = Math.max(...ps.map(p => p.distanceTo(c))) * 2 + 320;
+  const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const want = keepZoom ? camDist() : THREE.MathUtils.clamp(span / (2 * tan * Math.min(1, camera.aspect)), controls.minDistance, controls.maxDistance);
+  const panelUp = innerWidth <= 700 && menu.style.display !== 'none' ? 0.25 : 0;   // phone: the open panel covers the top
+  glide = { target: c.clone().setY(c.y + want * tan * panelUp * 2), dist: want };
+};
+
+// ---------- ઊગતું જુઓ in 3D: wood grows out generation by generation, leaves open, names last ----------
+let growT = null;
+// steps: trunk (with all its ancestors) = step 0, then one step per generation of branches; background leaves come in last
+const firstBranch = Math.min(...pieces.map(p => p.userData.gen).filter(g => g >= 1));
+const stepOf = p => p.userData.gen < 1 ? 0 : p.userData.gen - firstBranch + 1;
+const lastStep = Math.max(...pieces.map(stepOf));
+window.grow = () => { glide = null; home(); growT = 0; ov.style.transition = 'none'; ov.style.opacity = 0; };
+function stepGrow(dt) {
+  if (growT === null) return;
+  growT += dt * 1.5;                                             // steps per second (~5 s for a big tree)
+  for (const p of pieces) {
+    const k = THREE.MathUtils.clamp(growT - stepOf(p), 0.001, 1);
+    p.userData.keepScale ? p.scale.copy(p.userData.keepScale).multiplyScalar(k) : p.scale.setScalar(k);
+  }
+  folMesh.material.opacity = THREE.MathUtils.clamp(growT - lastStep + 1, 0, 1);
+  if (growT > lastStep + 1) { growT = null; ov.style.transition = 'opacity .6s'; ov.style.opacity = 1; }
+}
+const clock = new THREE.Clock();
+
+renderer.setAnimationLoop(() => {
+  stepGrow(Math.min(0.05, clock.getDelta()));
+  if (glide) {                                                   // ease towards the person(s)
+    const off3 = camera.position.clone().sub(controls.target).setLength(THREE.MathUtils.lerp(camDist(), glide.dist, 0.12));
+    controls.target.lerp(glide.target, 0.12);
+    camera.position.copy(controls.target).add(off3);
+    if (controls.target.distanceTo(glide.target) < 1 && Math.abs(camDist() - glide.dist) < 2) glide = null;
+  }
+  if (zoomGoal !== null) {
+    const d = camDist(), next = d + (zoomGoal - d) * 0.18;
+    zoomTo(next);
+    if (Math.abs(next - zoomGoal) < 0.5) zoomGoal = null;
+  }
+  if (tilt && !touching) {
+    o.copy(camera.position).sub(controls.target); sph.setFromVector3(o);
+    sph.theta += (tilt.az - sph.theta) * 0.12; sph.phi += (tilt.pol - sph.phi) * 0.12;
+    camera.position.copy(controls.target).add(o.setFromSpherical(sph));
+  }
+  const before = controls.target.clone();                       // keep the tree on screen
+  controls.target.x = THREE.MathUtils.clamp(controls.target.x, -W / 2, W / 2);
+  controls.target.y = THREE.MathUtils.clamp(controls.target.y, gy, H / 2);
+  controls.target.z = THREE.MathUtils.clamp(controls.target.z, -100, 100);
+  camera.position.add(controls.target.clone().sub(before));
+  controls.update();
+  if (!zDrag) zBar.value = distToBar(camDist());
+  renderer.render(scene, camera); css.render(scene, camera);
+});
+addEventListener('resize', () => {
+  camera.aspect = bw() / bh(); camera.updateProjectionMatrix();
+  renderer.setSize(bw(), bh()); css.setSize(bw(), bh());
+});
+async function inlinePrintAsset(url) {
+  const response = await fetch(url, { signal: AbortSignal.timeout(7000) });
+  if (!response.ok) throw new Error('Could not load a print asset.');
+  const blob = await response.blob();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function projectPrintNames(copy, view, width, height) {
+  const labels = document.createElementNS(SVG_NS, 'svg');
+  labels.setAttribute('class', 'printLabels');
+  labels.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  const defs = document.createElementNS(SVG_NS, 'defs');
+  labels.append(defs);
+  const inverse = live.getScreenCTM().inverse();
+  const projected = new THREE.Vector3();
+  view.updateMatrixWorld();
+  function project(matrix, x, y) {
+    const svgX = matrix.a * x + matrix.c * y + matrix.e;
+    const svgY = matrix.b * x + matrix.d * y + matrix.f;
+    projected.set(svgX - W / 2, H / 2 - svgY, names.position.z).project(view);
+    return [(1 + projected.x) * width / 2, (1 - projected.y) * height / 2];
+  }
+  const copies = [...copy.querySelectorAll('text')];
+  const originals = [...live.querySelectorAll('text')];
+  const wasFar = live.classList.contains('zfar');
+  if (wasFar) live.classList.remove('zfar');
+  try {
+    for (const [index, text] of originals.entries()) {
+      const raster = copies[index];
+      if (text.matches('.ps-hidename') || text.closest('.tag, #hl, .ps-far, [visibility="hidden"]') || text.querySelector('a')) {
+        raster.remove();
+        continue;
+      }
+      const screen = text.getScreenCTM();
+      if (!screen || !text.textContent.trim()) continue;
+      const matrix = inverse.multiply(screen);
+      const label = raster.cloneNode(true);
+      label.querySelectorAll('.tag').forEach(tag => tag.remove());
+      label.removeAttribute('style');
+      const textPath = text.querySelector('textPath');
+      if (textPath) {
+        const path = live.querySelector(textPath.getAttribute('href'));
+        if (!path) continue;
+        const length = path.getTotalLength();
+        if (!length) continue;
+        const offset = textPath.startOffset.baseVal;
+        const anchorAt = offset.unitType === SVGLength.SVG_LENGTHTYPE_PERCENTAGE ? length * offset.valueInSpecifiedUnits / 100 : offset.value;
+        const positions = [0, anchorAt, length];
+        for (let at = 4; at < length; at += 4) positions.push(at);
+        positions.sort((a, b) => a - b);
+        const coords = positions.map(at => {
+          const { x, y } = path.getPointAtLength(at);
+          return project(matrix, x, y);
+        });
+        let run = 0, anchor = 0;
+        for (let i = 1; i < coords.length; i++) {
+          run += Math.hypot(coords[i][0] - coords[i - 1][0], coords[i][1] - coords[i - 1][1]);
+          if (positions[i] <= anchorAt) anchor = run;
+        }
+        const from = path.getPointAtLength(Math.max(0, anchorAt - 1)), to = path.getPointAtLength(Math.min(length, anchorAt + 1));
+        const a = project(matrix, from.x, from.y), b = project(matrix, to.x, to.y);
+        const scale = Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.hypot(to.x - from.x, to.y - from.y);
+        if (!Number.isFinite(scale) || scale <= 0) continue;
+        const curve = document.createElementNS(SVG_NS, 'path');
+        curve.id = `print-label-path-${index}`;
+        curve.setAttribute('d', 'M' + coords.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join('L'));
+        defs.append(curve);
+        const labelPath = label.querySelector('textPath');
+        labelPath.setAttribute('href', '#' + curve.id);
+        labelPath.setAttribute('startOffset', anchor.toFixed(2));
+        label.removeAttribute('transform');
+        for (const attr of ['font-size', 'stroke-width', 'letter-spacing']) {
+          if (label.hasAttribute(attr)) label.setAttribute(attr, +label.getAttribute(attr) * scale);
+        }
+      } else {
+        const box = text.getBBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+        const [px, py] = project(matrix, x, y);
+        const [xx, xy] = project(matrix, x + 1, y);
+        const [yx, yy] = project(matrix, x, y + 1);
+        const a = xx - px, b = xy - py, c = yx - px, d = yy - py;
+        label.setAttribute('transform', `matrix(${a} ${b} ${c} ${d} ${px - a * x - c * y} ${py - b * x - d * y})`);
+      }
+      labels.append(label);
+      raster.remove();
+    }
+  } finally {
+    if (wasFar) live.classList.add('zfar');
+  }
+  return labels.outerHTML;
+}
+
+async function printPhotoTexture(copy) {
+  keepNameDrawing(copy);
+  copy.removeAttribute('id');
+  copy.removeAttribute('style');
+  copy.querySelectorAll('#hl, .tag, .privacy, #barkp').forEach(el => el.remove());
+  const scale = Math.min(4096 / Math.max(W, H), Math.sqrt(8e6 / (W * H)));
+  copy.setAttribute('width', Math.max(1, Math.round(W * scale)));
+  copy.setAttribute('height', Math.max(1, Math.round(H * scale)));
+  const photos = [...copy.querySelectorAll('image[href^="/api/photo/"]')];
+  await Promise.all(photos.map(async photo => {
+    try { photo.setAttribute('href', await inlinePrintAsset(photo.getAttribute('href'))); }
+    catch { photo.remove(); }
+  }));
+  const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const texture = new THREE.Texture(image);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.minFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.needsUpdate = true;
+    return texture;
+  } finally { URL.revokeObjectURL(url); }
+}
+
+function fitPrintCamera(aspect) {
+  const view = camera.clone();
+  view.aspect = aspect;
+  const center = new THREE.Vector3(0, 0, -25);
+  const direction = camera.position.clone().sub(controls.target).normalize();
+  view.position.copy(center).add(direction);
+  view.lookAt(center);
+  const inverse = view.quaternion.clone().invert();
+  const tan = Math.tan(THREE.MathUtils.degToRad(view.fov / 2));
+  let distance = 0;
+  for (const x of [-W / 2, W / 2]) for (const y of [-H / 2, H / 2]) for (const z of [-70, 12]) {
+    const corner = new THREE.Vector3(x, y, z).sub(center).applyQuaternion(inverse);
+    distance = Math.max(distance, corner.z + Math.max(Math.abs(corner.x) / (tan * aspect * .96), Math.abs(corner.y) / (tan * .95)));
+  }
+  view.position.copy(center).addScaledVector(direction, distance);
+  view.updateProjectionMatrix();
+  return view;
+}
+
+function printSkyTexture() {
+  const style = getComputedStyle(document.body);
+  const canvas = document.createElement('canvas');
+  canvas.width = 1; canvas.height = 512;
+  const ctx = canvas.getContext('2d'), gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+  gradient.addColorStop(0, style.getPropertyValue('--sky-top').trim());
+  gradient.addColorStop(parseFloat(style.getPropertyValue('--sky-middle-stop')) / 100, style.getPropertyValue('--sky-middle').trim());
+  gradient.addColorStop(1, style.getPropertyValue('--sky-bottom').trim());
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+window.captureTree3DForPrint = async (paper = 'A4') => {
+  const [paperWidth, paperHeight] = PAPERS[paper] || PAPERS.A4;
+  const aspect = (paperWidth - 16) / (paperHeight - 16);
+  const width = Math.min(4096, Math.round((paperWidth - 16) * 300 / 25.4), Math.floor(Math.sqrt(8e6 * aspect)));
+  const height = Math.round(width / aspect);
+  const view = fitPrintCamera(width / height);
+  const copy = live.cloneNode(true);
+  const labels = projectPrintNames(copy, view, width, height);
+  const texture = await printPhotoTexture(copy);
+  growT = zoomGoal = glide = null;
+  for (const p of pieces) {
+    if (p.userData.keepScale) p.scale.copy(p.userData.keepScale);
+    else p.scale.setScalar(1);
+  }
+  folMesh.material.opacity = 1;
+  ov.style.transition = 'none'; ov.style.opacity = 1;
+  const labelPlane = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false, side: THREE.DoubleSide
+  }));
+  labelPlane.position.z = names.position.z;
+  labelPlane.renderOrder = 10;
+  const groundMaterial = ground.material;
+  const background = scene.background;
+  const sky = printSkyTexture();
+  const shadow = new THREE.ShadowMaterial({ opacity: .16, depthWrite: false });
+  const previousRatio = renderer.getPixelRatio();
+  try {
+    ground.material = shadow;
+    scene.background = sky;
+    scene.add(labelPlane);
+    renderer.setPixelRatio(1);
+    renderer.setSize(width, height, false);
+    renderer.render(scene, view);
+    const src = renderer.domElement.toDataURL('image/jpeg', .98);
+    if (!src.startsWith('data:image/jpeg')) throw new Error('Could not capture this 3D view. Please try again.');
+    return { src, width, height, labels };
+  } finally {
+    ground.material = groundMaterial;
+    scene.background = background;
+    scene.remove(labelPlane);
+    texture.dispose(); sky.dispose(); labelPlane.geometry.dispose(); labelPlane.material.dispose(); shadow.dispose();
+    renderer.setSize(bw(), bh(), false);
+    renderer.setPixelRatio(previousRatio);
+    renderer.render(scene, camera);
+  }
+};
+window.__t3d = { camera, controls };                          // for checking views from the browser console
+document.documentElement.classList.add('d3ready');

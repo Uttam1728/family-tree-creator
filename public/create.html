@@ -11,6 +11,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Gujarati:wght@400;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/style.css">
+<!-- 3D view (/s/<key>?3d): only those links load the 3D code + library (three.js from jsDelivr, ~200 KB) -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script>if (/^\/s\/[a-z0-9-]+\/?$/.test(location.pathname) && new URLSearchParams(location.search).has('3d')) document.documentElement.classList.add('d3');</script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -61,6 +64,7 @@
 <div id="coach" hidden></div>
 <nav class="dock">
   <button class="viewonly" onclick="openFindMe(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg><span id="meBtn">મારા સંબંધ</span></button>
+  <button class="viewonly b3d" onclick="toggle3d()"><svg class="ic" aria-hidden="true"><use href="#i-tree"/></svg><span class="n3d">3D</span><span class="nflat">સપાટ</span></button>
   <button onclick="sendTree(); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg><span>મોકલો</span></button>
   <button onclick="openPrint(...menuAt()); event.stopPropagation()"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg><span>PDF</span></button>
   <button onclick="grow()"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>ઊગતું જુઓ</span></button>
@@ -86,5 +90,10 @@
 <div id="dragcover"></div>
 
 <script src="/app.js"></script>
+<script>
+  // 3D / સપાટ switch on read links: same link, ?3d on or off (a reload: the 3D code only loads for ?3d)
+  function toggle3d() { const u = new URL(location.href); u.searchParams.has('3d') ? u.searchParams.delete('3d') : u.searchParams.set('3d', ''); location.href = u.href.replace('3d=', '3d'); }
+  if (document.documentElement.classList.contains('d3')) { const s = document.createElement('script'); s.type = 'module'; s.src = '/tree3d.js'; document.body.appendChild(s); }
+</script>
 </body>
 </html>

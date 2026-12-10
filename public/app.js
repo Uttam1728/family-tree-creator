@@ -349,6 +349,9 @@ function stylePhotos() {
     } catch { /* leave that photo as a small circle */ }
   }
 }
+const MIN_PARENT_WIDTH_GAP = 5;
+const branchWidthAt = (start, end, t) => end + (start - end) * (1 - t) ** 2.2;
+
 function render() {
   if (growing) stopGrow(); // A new view must never inherit an unfinished Grow session.
   // Names, relationship tags and label positions do not change the decorative canopy.
@@ -420,7 +423,14 @@ function render() {
   const titleH = root.title === '' ? 0 : (root.subtitle === '' ? 130 : 180) + (root.village ? 46 : 0); // મૂળ ગામ = one more line
   // small trees: make room for the whole title (≈42px per letter at 72px, 18px for the subtitle)
   const titleW = titleH ? 90 + Math.max((root.title ?? 'રાદડિયા પરિવાર').length * 42, (root.subtitle ?? 'Radadiya Parivar').length * 18, (root.village || '').length * 17 + 150) : 0;
-  const minX = Math.min(cx0, -160, -titleW / 2), maxX = Math.max(cx1, 160, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
+  // Set tip widths first so each parent can be at least 5 drawing units wider than its widest child.
+  const TRUNK_W = 90, MIN_W = 27;
+  for (const n of [...fan].reverse()) {
+    const base = n === fork ? TRUNK_W : n.leaf ? 5 : Math.max(MIN_W, TRUNK_W * Math.sqrt(n.n / fork.n));
+    n.w = Math.max(base, ...n.children.map(c => c.w + MIN_PARENT_WIDTH_GAP));
+  }
+  const jointRadius = fork.w / 2, trunkBase = jointRadius + 65, trunkBounds = trunkBase + 50;
+  const minX = Math.min(cx0, -trunkBounds, -titleW / 2), maxX = Math.max(cx1, trunkBounds, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
   geo = { ox, oy, T: trunkLen, trunk, fork, titleY: titleH ? minY + titleH : null };
@@ -429,22 +439,18 @@ function render() {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647; // seeded: foliage stays put
   const clamp = v => Math.max(0, Math.min(1, v));
 
-  // Branch width: pipe model from the trunk top (90px), never thinner than a name (27px); twigs into leaves taper to 5px.
-  const TRUNK_W = 90, MIN_W = 27;
-  const wOf = n => n === fork ? TRUNK_W : n.leaf ? 5 : Math.max(MIN_W, TRUNK_W * Math.sqrt(n.n / fork.n));
   const bez = (P, t) => { const u = 1 - t; return [0, 1].map(k => u*u*u*P[0][k] + 3*u*u*t*P[1][k] + 3*u*t*t*P[2][k] + t*t*t*P[3][k]); };
   const dbez = (P, t) => { const u = 1 - t; return [0, 1].map(k => 3*u*u*(P[1][k]-P[0][k]) + 6*u*t*(P[2][k]-P[1][k]) + 3*t*t*(P[3][k]-P[2][k])); };
   // tapered ribbon along a curve; small wobble so edges aren't machine-smooth
   // o.ease: width starts at w0 (parent's width) and settles quickly to w1 -> smooth fork, no step
   // o.taper: fade to nothing at both ends; o.off/o.bw0/o.bw1: slide sideways by a fraction of the branch's half-width
-  const easeW = (a, b, t) => b + (a - b) * (1 - t) ** 2.2;
   const ribbon = (P, w0, w1, shift = [0, 0], ph = rnd() * 6, o = {}) => {
     const L = [], R = [];
     for (let k = 0; k <= 24; k++) {
       const t = k / 24, [x0, y0] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1;
-      let w = o.ease ? easeW(w0, w1, t) : w0 + (w1 - w0) * t;
+      let w = o.ease ? branchWidthAt(w0, w1, t) : w0 + (w1 - w0) * t;
       if (o.taper) w *= Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.1) / 0.8)));
-      const sd = o.off ? o.off * easeW(o.bw0, o.bw1, t) / 2 : 0;
+      const sd = o.off ? o.off * branchWidthAt(o.bw0, o.bw1, t) / 2 : 0;
       const x = x0 + shift[0] - dy / len * sd, y = y0 + shift[1] + dx / len * sd;
       const h = w / 2 * (1 + 0.07 * Math.sin(Math.PI * t) * Math.sin(t * 13 + ph));
       L.push(`${x - dy / len * h} ${y + dx / len * h}`); R.unshift(`${x + dy / len * h} ${y - dx / len * h}`);
@@ -513,8 +519,9 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const sx = side * (28 + k * 12), ex = side * (150 + k * 55 + rnd() * 30), ey = T + 6 + k * 7 + rnd() * 6;
     wood += `<path d="${ribbon([[sx, T - 40 - k * 6], [sx + side * 20, T - 5], [ex * 0.6, ey - 4], [ex, ey]], 30 - k * 6, 3)}"/>`;
   }
-  wood += `<path data-b="t" d="M-45 0 C-48 ${T * .5} -55 ${T - 25} -110 ${T + 4} L110 ${T + 4} C55 ${T - 25} 48 ${T * .5} 45 0 A45 45 0 0 0 -45 0 Z"/>`; // sides start at the joint's widest point: smooth, no notch
-  wood += `<circle data-b="t" cx="0" cy="0" r="${TRUNK_W / 2}"/>`;
+  const trunkMid = jointRadius + 3, trunkLow = jointRadius + 10;
+  wood += `<path data-b="t" d="M-${jointRadius} 0 C-${trunkMid} ${T * .5} -${trunkLow} ${T - 25} -${trunkBase} ${T + 4} L${trunkBase} ${T + 4} C${trunkLow} ${T - 25} ${trunkMid} ${T * .5} ${jointRadius} 0 A${jointRadius} ${jointRadius} 0 0 0 -${jointRadius} 0 Z"/>`;
+  wood += `<circle data-b="t" cx="0" cy="0" r="${jointRadius}"/>`;
   light += `<path data-b="t" d="M-30 25 C-34 ${T * .5} -38 ${T - 40} -60 ${T - 5} L-38 ${T - 5} C-22 ${T - 40} -18 ${T * .5} -14 25 Z"/>`;
   let ridges = '';
   for (let k = 0; k < 7; k++) {
@@ -529,7 +536,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     c.P = P; c.mx = undefined; // bend handle position is picked in drawHandles, clear of the name
     const ex2 = P[3][0] - P[2][0], ey2 = P[3][1] - P[2][1];
     c.la = ex2 || ey2 ? Math.atan2(-ey2, ex2) : c.a; // direction the branch arrives in: a leaf continues it without a kink
-    const w1 = wOf(c), w0 = wOf(p); c.w = w1; // starts at the parent's width, eases down to its own (c.w: grow animation)
+    const w1 = c.w, w0 = p.w; // starts at the parent's width, eases down to its own
     const rib = ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true });
     wood += `<g data-b="${c.i}"><path d="${rib}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
     if (buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
@@ -551,10 +558,13 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     else branchSeeds[c.i] = seed;
     if (!c.children.length && !c.leaf) {
       // no children: taper into fine twigs with a few leaves instead of a cut-off stump
+      c.tipTwigs = [];
       const tip = (da, len, wa, wb) => {
         const a = c.a + da, Pt = [[c.x, c.y], at(c, len * 0.4, c.a), at(c, len * 0.75, a), at(c, len, a)];
         wood += `<path data-b="${c.i}" d="${ribbon(Pt, wa, wb, [0, 0], c.i + da * 10)}"/>`;
-        for (const r of [-35, 10, 45]) twig += `<use data-b="${c.i}" href="#ml" transform="translate(${Pt[3][0].toFixed(1)} ${Pt[3][1].toFixed(1)}) rotate(${(-a / DEG + r).toFixed(0)}) scale(0.9)" fill="hsl(${100 + rnd() * 15},50%,${30 + rnd() * 12}%)"/>`;
+        const leaves = [-35, 10, 45].map(r => [Math.round(-a / DEG + r), 100 + rnd() * 15, 30 + rnd() * 12]);
+        for (const [rotation, hue, lightness] of leaves) twig += `<use data-b="${c.i}" href="#ml" transform="translate(${Pt[3][0].toFixed(1)} ${Pt[3][1].toFixed(1)}) rotate(${rotation}) scale(0.9)" fill="hsl(${hue},50%,${lightness}%)"/>`;
+        c.tipTwigs.push({ points: Pt, width: wa, tipWidth: wb, leaves });
       };
       tip(0, 75, w1, 1.5); tip(0.12, 60, 8, 1); tip(-0.12, 60, 8, 1);
     }
@@ -573,8 +583,8 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   // No wood is drawn there: a branch without a name would look like a missing person.
   // Own random stream: the same tree always gets the same leaves, with or without cached foliage.
   let dseed = 11; const drnd = () => (dseed = (dseed * 16807) % 2147483647) / 2147483647;
-  const woodPts = [[0, 0, TRUNK_W / 2, 't']], extra = [];
-  fan.forEach(c => c.P && [0.25, 0.5, 0.75, 1].forEach(t => { const [x, y] = bez(c.P, t); woodPts.push([x, y, wOf(c) / 2, c.i]); }));
+  const woodPts = [[0, 0, jointRadius, 't']], extra = [];
+  fan.forEach(c => c.P && [0.25, 0.5, 0.75, 1].forEach(t => { const [x, y] = bez(c.P, t); woodPts.push([x, y, c.w / 2, c.i]); }));
   fan.forEach(c => c.leaf && woodPts.push([...tipOf(c), 3, c.i]));
   const spots = [];
   for (const [f, m] of full ? [] : [[0.42, 5], [0.72, 9], [0.92, 13]]) for (let k = 0; k < m; k++) {
@@ -1508,13 +1518,14 @@ function zoomBy(f, mx = scroller.clientWidth / 2, my = scroller.clientHeight / 2
   applyZoom();
 }
 // wheel: zoom proportional to the scroll amount (trackpads send many tiny deltas), batched per frame
+const wheelZoomFactor = delta => Math.exp(-delta * 0.0015);
 let wheelAcc = 0, wheelAt = null;
 scroller.addEventListener('wheel', e => {
   e.preventDefault();
   const r = scroller.getBoundingClientRect();
   wheelAcc += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
   if (!wheelAt) requestAnimationFrame(() => {
-    zoomBy(Math.exp(-wheelAcc * 0.0015), wheelAt[0], wheelAt[1]);
+    zoomBy(wheelZoomFactor(wheelAcc), wheelAt[0], wheelAt[1]);
     wheelAcc = 0; wheelAt = null;
   });
   wheelAt = [e.clientX - r.left, e.clientY - r.top];
@@ -1952,7 +1963,8 @@ function sendTree() {
   const title = root.title ?? 'રાદડિયા પરિવાર';
   const text = `🌳 *${title}: આપણું કુટુંબ વૃક્ષ*\n${root.name ? root.name + 'થી ' : ''}આજ સુધીની ${gens} પેઢી, ${people} સભ્યો, એક જ વૃક્ષ પર! 🙏\n\n`
     + `👤 *મારા સંબંધ*: તમારું નામ પસંદ કરો, દરેક વ્યક્તિ તમારા શું થાય તે દેખાશે (કાકા, મોટા બાપા, ભાઈ…)\n`
-    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *ઊગતું જુઓ*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ`;
+    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *ઊગતું જુઓ*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ\n`
+    + `🌳 *3Dમાં જુઓ*: ${url}?3d`;
   if (navigator.share) navigator.share({ title, text, url }).catch(() => {}); // phone: WhatsApp & co.
   else open(`https://wa.me/?text=${encodeURIComponent(`${text}\n\n👉 ${url}`)}`, '_blank'); // computer: WhatsApp Web
 }
@@ -1987,9 +1999,9 @@ function resetTreeInput() {
 }
 function settleTree() { stopGrow(); resetTreeInput(); }
 const PAPERS = { A4: [297, 210], A3: [420, 297], A2: [594, 420], A1: [841, 594] };
-function printDimensions(size) {
-  const [pw, ph] = PAPERS[size], scale = Math.min((pw - 16) / W, (ph - 16) / H) * .995;
-  return [(W * scale).toFixed(2), (H * scale).toFixed(2)];
+function printDimensions(size, width = W, height = H) {
+  const [pw, ph] = PAPERS[size], scale = Math.min((pw - 16) / width, (ph - 16) / height) * .995;
+  return [(width * scale).toFixed(2), (height * scale).toFixed(2)];
 }
 async function printImage() {
   if (folPaint) await folPaint.ready;
@@ -2025,15 +2037,18 @@ async function printImage() {
   } finally { clearTimeout(timer); URL.revokeObjectURL(url); c.width = c.height = 0; }
 }
 function showPrintPreview(preview, picture, qr, size) {
-  const [pw] = printDimensions(size), title = esc(root.title || 'Family Tree');
+  const frame = typeof picture === 'string' ? { src: picture, width: W, height: H } : picture;
+  const [pw] = printDimensions(size, frame.width, frame.height), title = esc(root.title || 'Family Tree');
+  const fontLink = frame.labels ? document.querySelector('link[href^="https://fonts.googleapis.com/"]')?.outerHTML : '';
   preview.document.open();
-  preview.document.write(`<!doctype html><html lang="gu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — Print</title><style>
+  preview.document.write(`<!doctype html><html lang="gu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} — Print</title>${fontLink || ''}<style>
     * { box-sizing: border-box; } body { margin: 0; background: #eee; color: #4a2c12; font: 15px/1.4 system-ui,sans-serif; }
     header { padding: 12px; } nav { display: flex; flex-wrap: wrap; gap: 8px; }
     button { min-height: 44px; padding: 10px 14px; border: 1px solid #b89a7a; border-radius: 8px; font: 600 15px system-ui; background: #fffaf2; color: #4a2c12; }
     #printNow { background: #6b3e1e; color: white; } button:disabled { opacity: .5; }
-    #sheet { position: relative; width: 100%; max-width: 1000px; aspect-ratio: ${W} / ${H}; margin: auto; background: white; }
+    #sheet { position: relative; width: 100%; max-width: 1000px; aspect-ratio: ${frame.width} / ${frame.height}; margin: auto; background: white; overflow: hidden; }
     #poster { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .printLabels { position: absolute; inset: 0; width: 100%; height: 100%; font-family: 'Noto Serif Gujarati', 'Gujarati Sangam MN', Shruti, serif; }
     #printQR { position: absolute; right: 1%; top: 1%; width: 14%; padding: 1%; border: 1px solid #d6b896; border-radius: 4px; background: #fffaf2; font-size: clamp(4px, 1.5vw, 10px); text-align: center; }
     #printQR:empty { display: none; } #printQR a { display: flex; flex-direction: column; align-items: center; gap: 1mm; color: inherit; text-decoration: none; }
     #printQR svg { display: block; width: 100%; height: auto; }
@@ -2041,17 +2056,18 @@ function showPrintPreview(preview, picture, qr, size) {
     @media print { @page { size: ${size} landscape; margin: 8mm; } html,body { margin: 0; background: white; } header { display: none; }
       #sheet { width: ${pw}mm; max-width: 100%; height: auto; } #printQR { width: auto; right: 2mm; top: 2mm; padding: 2mm; border-radius: 2mm; font-size: 7.5pt; } #printQR svg { width: 22mm; height: 22mm; } * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
     </style></head><body><header><nav><button id="printNow" disabled>Print / Save PDF</button><button id="backToTree">Back to tree</button></nav>
-    <p id="printHint">Preparing the picture…</p></header><main id="sheet"><img id="poster" alt="Family tree" src="${picture}">
+    <p id="printHint">Preparing the picture…</p></header><main id="sheet"><img id="poster" alt="Family tree" src="${frame.src}">${frame.labels || ''}
     <aside id="printQR">${qr}</aside><footer><a href="https://family-tree-creator.pages.dev">family-tree-creator.pages.dev</a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/">Ushank Radadiya</a></footer></main></body></html>`);
   preview.document.close();
   // Run the print controls in the new tab itself, even if iOS suspends its opener.
   const controls = preview.document.createElement('script');
-  controls.textContent = "const image=document.getElementById('poster'),button=document.getElementById('printNow'),hint=document.getElementById('printHint');const ready=()=>{button.disabled=false;hint.textContent='Ready. Tap Print / Save PDF to open the print sheet.'};image.onload=ready;image.onerror=()=>{hint.textContent='The picture could not load. Go back and try again.'};if(image.complete&&image.naturalWidth)ready();button.onclick=()=>{try{window.print()}catch(e){hint.textContent='Could not open printing. Please try Safari’s Share → Print.'}};document.getElementById('backToTree').onclick=()=>window.close();";
+  controls.textContent = "const image=document.getElementById('poster'),button=document.getElementById('printNow'),hint=document.getElementById('printHint');const ready=async()=>{await document.fonts.ready;button.disabled=false;hint.textContent='Ready. Tap Print / Save PDF to open the print sheet.'};image.onload=ready;image.onerror=()=>{hint.textContent='The picture could not load. Go back and try again.'};if(image.complete&&image.naturalWidth)ready();button.onclick=()=>{try{window.print()}catch(e){hint.textContent='Could not open printing. Please try Safari’s Share → Print.'}};document.getElementById('backToTree').onclick=()=>window.close();";
   preview.document.body.append(controls);
 }
 let printSequence = 0;
 function openPrint(x, y) {
   settleTree();
+  const capture3D = window.captureTree3DForPrint;
   const session = ++printSequence, url = shareURL();
   menu.innerHTML = `
     <b>🖨 Print / PDF</b>
@@ -2063,40 +2079,49 @@ function openPrint(x, y) {
   const $ = id => document.getElementById(id);
   $('mClose').onclick = () => { ++printSequence; closeMenu(); };
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth <= 700;
-  if (mobile) {
-    const button = $('pGo'), message = $('pMsg');
-    button.disabled = true; message.textContent = 'Preparing your print preview…';
-    // Prepare while this tab is still visible. A blank new tab can suspend its opener on iOS.
-    Promise.all([printImage(), url ? loadQR().then(() => true, () => false) : Promise.resolve(false)])
-      .then(([picture, hasQR]) => {
-        if (session !== printSequence || menu.dataset.mode !== 'print') return;
-        button.disabled = false; button.textContent = 'Open print preview';
-        message.textContent = hasQR || !url ? 'Your print preview is ready.' : 'Ready without a QR code; the family link will be included.';
-        button.onclick = () => {
-          const size = Object.hasOwn(PAPERS, $('pSize').value) ? $('pSize').value : 'A4';
-          let qrHTML = '';
-          if ($('pQR').checked && url) {
-            const [host, ...rest] = url.replace(/^https?:\/\//, '').split('/');
-            if (hasQR) {
-              const q = qrcode(0, 'M'); q.addData(url); q.make();
-              qrHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  if (mobile || capture3D) {
+    const button = $('pGo'), message = $('pMsg'), paper = $('pSize');
+    const qrReady = url ? loadQR().then(() => true, () => false) : Promise.resolve(false);
+    let captureVersion = 0;
+    const prepare = () => {
+      const version = ++captureVersion;
+      const format = Object.hasOwn(PAPERS, paper.value) ? paper.value : 'A4';
+      button.disabled = true; message.textContent = 'Preparing your print preview…';
+      // Prepare while this tab is visible. A blank new tab can suspend its opener on iOS.
+      const picture = capture3D ? capture3D(format) : printImage();
+      Promise.all([picture, qrReady])
+        .then(([picture, hasQR]) => {
+          if (version !== captureVersion || session !== printSequence || menu.dataset.mode !== 'print') return;
+          button.disabled = false; button.textContent = 'Open print preview';
+          message.textContent = hasQR || !url ? 'Your print preview is ready.' : 'Ready without a QR code; the family link will be included.';
+          button.onclick = () => {
+            const size = Object.hasOwn(PAPERS, $('pSize').value) ? $('pSize').value : 'A4';
+            let qrHTML = '';
+            if ($('pQR').checked && url) {
+              const [host, ...rest] = url.replace(/^https?:\/\//, '').split('/');
+              if (hasQR) {
+                const q = qrcode(0, 'M'); q.addData(url); q.make();
+                qrHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+              }
+              qrHTML = `<a href="${esc(url)}">${qrHTML}<span>Open the family tree</span><b>${esc(host)}<br>/${esc(rest.join('/'))}</b></a>`;
             }
-            qrHTML = `<a href="${esc(url)}">${qrHTML}<span>Open the family tree</span><b>${esc(host)}<br>/${esc(rest.join('/'))}</b></a>`;
-          }
-          const preview = window.open('', '_blank');
-          if (!preview) { message.textContent = 'Please allow the print preview to open, then try again.'; return; }
-          try {
-            try { localStorage.setItem('paper', size); } catch {}
-            showPrintPreview(preview, picture, qrHTML, size);
-            closeMenu();
-          } catch { message.textContent = 'Could not open the preview. Please try again.'; preview.close(); }
-        };
-      }).catch(error => {
-        if (session !== printSequence || menu.dataset.mode !== 'print') return;
-        message.textContent = error.message || 'Could not prepare the print. Please try again.';
-        button.disabled = false; button.textContent = 'Try again'; button.onclick = () => openPrint(x, y);
-      });
+            const preview = window.open('', '_blank');
+            if (!preview) { message.textContent = 'Please allow the print preview to open, then try again.'; return; }
+            try {
+              try { localStorage.setItem('paper', size); } catch {}
+              showPrintPreview(preview, picture, qrHTML, size);
+              closeMenu();
+            } catch { message.textContent = 'Could not open the preview. Please try again.'; preview.close(); }
+          };
+        }).catch(error => {
+          if (version !== captureVersion || session !== printSequence || menu.dataset.mode !== 'print') return;
+          message.textContent = error.message || 'Could not prepare the print. Please try again.';
+          button.disabled = false; button.textContent = 'Try again'; button.onclick = () => openPrint(x, y);
+        });
+    };
+    if (capture3D) paper.onchange = prepare;
     showMenu(x, y, 'print');
+    prepare();
     return;
   }
   $('pGo').onclick = async () => {

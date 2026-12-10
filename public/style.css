@@ -1,5 +1,8 @@
 html, body { height: 100%; }
-body { margin: 0; font-family: 'Noto Serif Gujarati', serif; background: linear-gradient(#bfe3ff, #f2fbff 55%, #e3f3d0); display: flex; flex-direction: column; }
+body { margin: 0; font-family: 'Noto Serif Gujarati', serif; display: flex; flex-direction: column;
+  --sky-top: #bfe3ff; --sky-middle: #f2fbff; --sky-middle-stop: 55%; --sky-bottom: #e3f3d0;
+  --tree-sky: linear-gradient(var(--sky-top), var(--sky-middle) var(--sky-middle-stop), var(--sky-bottom));
+  background: var(--tree-sky); }
 button { cursor: pointer; }
 #scroll { flex: 1; overflow: hidden; position: relative; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* grabbing cursor lives on a separate cover: changing cursor on an ancestor of the SVG makes Chrome repaint all leaves (~1s) */
@@ -217,8 +220,8 @@ body { --dock: calc(88px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) { #birds { display: none; } }
 @media print { #birds { display: none !important; } }
 /* Sky follows the clock (class set in app.js; daytime = the default body gradient) */
-body.sky-morning { background: linear-gradient(#ffd6b0, #fff3e2 55%, #e3f3d0); }
-body.sky-evening { background: linear-gradient(#f4a067, #ffdcb4 55%, #e3f3d0); }
+body.sky-morning { --sky-top: #ffd6b0; --sky-middle: #fff3e2; background: var(--tree-sky); }
+body.sky-evening { --sky-top: #f4a067; --sky-middle: #ffdcb4; background: var(--tree-sky); }
 body.sky-morning header { background: linear-gradient(#ffd6b0ee 60%, #ffd6b000); }
 body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700); }
 /* A leaf or a mango drifts down now and then (decor only) */
@@ -249,3 +252,29 @@ body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700);
 #svg.zfar .ps-near, #svg:not(.zfar) .ps-far { display: none; }
 #svg:not(.zfar) .ps-hidename { visibility: hidden; }
 @media print { #svg .ps-far { display: none !important; } #svg .ps-near { display: inline !important; } #svg .ps-hidename { visibility: hidden !important; } }
+
+/* 3D view (/s/<key>?3d, tree3d.js): its own layer between the header and the bottom bar; the flat tree hides under it.
+   The 3D renderer supplies its own zoom controls; "સપાટ" goes back. */
+.b3d .nflat, .d3 .b3d .n3d { display: none; }
+.d3 .b3d .nflat { display: inline; }
+#t3d { position: fixed; left: 0; right: 0; top: 0; bottom: var(--dock); z-index: 5; } /* see-through: the app's sky (morning / day / evening) shows behind */
+.d3 #scroll { visibility: hidden; }
+.d3 #birds, .d3 #drops i { z-index: 6; }
+#t3d canvas { display: block; touch-action: none; }
+#t3d .names3 { position: absolute; top: 0; left: 0; }   /* on top of the 3D picture, not below it */
+#t3d .names3, #t3d .names3 * { pointer-events: none; }
+#t3d .names3 svg.hit [data-i], #t3d .names3 svg.hit [data-i] * { pointer-events: auto; }   /* only during a tap check */
+#t3d .names3 text { font-family: 'Noto Serif Gujarati', serif; }
+#t3d .zoom3 { position: absolute; right: calc(10px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column;
+  align-items: center; gap: 4px; background: #fffdf8ee; padding: 6px; border-radius: 16px; box-shadow: 0 4px 18px #4a2c1222; }
+#t3d .zoom3 button { font: 20px/1 system-ui, sans-serif; width: 34px; height: 34px; border: 0; border-radius: 10px; background: #f3ead5; color: #4a2c12; cursor: pointer; }
+#t3d .zoom3 .track { width: 34px; height: 150px; position: relative; }
+#t3d .zoom3 input { position: absolute; left: 50%; top: 50%; width: 150px; margin: 0; transform: translate(-50%, -50%) rotate(-90deg); accent-color: #6aa84f; cursor: pointer; }
+@media (max-height: 600px) { #t3d .zoom3 .track { height: 80px; } #t3d .zoom3 input { width: 80px; } }
+.d3 .fitbtn, .d3 #coach, .d3:not(.d3ready) .dock button[onclick^="openPrint"] { display: none !important; }
+/* phones: pinch zooms, so no slider; just small see-through + − ⤢ in the bottom-right corner, clear of the tree */
+@media (pointer: coarse), (max-width: 700px) {
+  #t3d .zoom3 { top: auto; bottom: 10px; transform: none; padding: 4px; gap: 4px; background: #fffdf899; box-shadow: none; }
+  #t3d .zoom3 .track { display: none; }
+  #t3d .zoom3 button { width: 30px; height: 30px; font-size: 17px; background: #f3ead5cc; }
+}
