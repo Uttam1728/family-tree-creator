@@ -1963,8 +1963,7 @@ function sendTree() {
   const title = root.title ?? 'રાદડિયા પરિવાર';
   const text = `🌳 *${title}: આપણું કુટુંબ વૃક્ષ*\n${root.name ? root.name + 'થી ' : ''}આજ સુધીની ${gens} પેઢી, ${people} સભ્યો, એક જ વૃક્ષ પર! 🙏\n\n`
     + `👤 *મારા સંબંધ*: તમારું નામ પસંદ કરો, દરેક વ્યક્તિ તમારા શું થાય તે દેખાશે (કાકા, મોટા બાપા, ભાઈ…)\n`
-    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *ઊગતું જુઓ*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ\n`
-    + `🌳 *3Dમાં જુઓ*: ${url}?3d`;
+    + `🤝 કોઈ પણ બે નામ પર ટૅપ કરો, બંને વચ્ચેનો સંબંધ દેખાશે\n▶ *ઊગતું જુઓ*: વૃક્ષને પેઢી દર પેઢી ઊગતું જુઓ`;
   if (navigator.share) navigator.share({ title, text, url }).catch(() => {}); // phone: WhatsApp & co.
   else open(`https://wa.me/?text=${encodeURIComponent(`${text}\n\n👉 ${url}`)}`, '_blank'); // computer: WhatsApp Web
 }

@@ -1,11 +1,10 @@
-// 3D view for read links: /s/<key>?3d. Loaded only for those links (see create.html).
+// Default 3D view for shared trees. The editor, flat links and homepage embeds can skip this module.
 // Takes the tree the app has already drawn (#svg + the painted leaves #folc) and builds it in 3D:
 // round wood along every branch (width measured from the drawing), 3D named leaves, names laid on top.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
 
-const off = () => { document.documentElement.classList.remove('d3'); document.getElementById('t3d')?.remove(); };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // wait for the app: data loaded and the leaves painted (the loader goes away then)
@@ -13,9 +12,7 @@ while (!document.getElementById('loader')?.classList.contains('done')) await wai
 await wait(50);
 
 const PHONE = matchMedia('(pointer: coarse)').matches || innerWidth <= 700;
-let renderer;
-try { renderer = new THREE.WebGLRenderer({ antialias: !PHONE, alpha: true }); }
-catch { off(); throw new Error('no WebGL: showing the flat tree'); }   // old phone: the flat tree stays
+const renderer = new THREE.WebGLRenderer({ antialias: !PHONE, alpha: true });   // creation failure leaves the flat renderer visible
 
 const live = document.getElementById('svg');
 const W = +live.getAttribute('width'), H = +live.getAttribute('height');
@@ -832,4 +829,4 @@ window.captureTree3DForPrint = async (paper = 'A4') => {
   }
 };
 window.__t3d = { camera, controls };                          // for checking views from the browser console
-document.documentElement.classList.add('d3ready');
+document.documentElement.classList.add('d3');
