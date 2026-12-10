@@ -5,6 +5,17 @@ const fresh = () => ({ name: '', leaf: false, children: [] });
 const PH = /^[a-z0-9]{10}$/, photoURL = ph => `/api/photo/${ph}`, thisYear = new Date().getFullYear();
 const ageOf = n => n.born ? thisYear - n.born : null;
 const photoSVG = (ph, r, ring) => `<circle r="${r}" fill="#d8c3a5"/><image href="${photoURL(ph)}" x="${-r}" y="${-r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#phc)"/><circle r="${r}" fill="none" stroke="${ring}" stroke-width="2.5"/>`;
+// Photo style for the whole tree (root.ps, admin picks it in the title box). The drawing always makes small circles; stylePhotos() re-dresses them.
+const PHOTO_STYLES = [['circle', 'Small circle'], ['big', 'Big circle'], ['square', 'Rounded square'], ['polaroid', 'Polaroid'], ['wood', 'Wooden frame'], ['stamp', 'Stamp'],
+  ['leafframe', 'Leaf-shaped frame'], ['medal', 'Medallion + name ribbon (dots when zoomed out)'], ['photoleaf', 'Photo inside the leaf'], ['hang', 'Hanging frame + name plate'],
+  ['locket', 'Gold locket'], ['badge', 'Camera badge (photo opens on tap)']];
+const PS_DEFS = `<filter id="pssh" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#2a1608" flood-opacity=".45"/></filter>
+  <clipPath id="pssq" clipPathUnits="objectBoundingBox"><rect width="1" height="1" rx=".2"/></clipPath>
+  <clipPath id="psleaf" clipPathUnits="objectBoundingBox"><path d="M.5 0C.86 .22 .86 .78 .5 1C.14 .78 .14 .22 .5 0Z"/></clipPath>
+  <clipPath id="pslc"><path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z"/></clipPath>
+  <linearGradient id="psfade" x1="-46" x2="52" y1="0" y2="0" gradientUnits="userSpaceOnUse"><stop offset=".28" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/></linearGradient>
+  <mask id="psmask" maskUnits="userSpaceOnUse" x="-60" y="-30" width="120" height="60"><rect x="-60" y="-30" width="120" height="60" fill="url(#psfade)"/></mask>
+  <linearGradient id="psgold" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f6d77a"/><stop offset="1" stop-color="#b8862b"/></linearGradient>`;
 const guNum = x => String(x).replace(/\d/g, d => '૦૧૨૩૪૫૬૭૮૯'[d]);
 // A small fictional family for first visits and the Sample tree button.
 const SAMPLE = {"name":"હરિબાપા","leaf":false,"children":[{"name":"રમેશભાઈ","leaf":false,"children":[{"name":"મહેશભાઈ","leaf":false,"children":[{"name":"નિરવ","leaf":false,"children":[{"name":"કૃશ","leaf":true,"children":[]}]},{"name":"આરવ","leaf":false,"children":[{"name":"વેદ","leaf":true,"children":[]}]}]},{"name":"સુરેશભાઈ","leaf":false,"children":[{"name":"જય","leaf":false,"children":[{"name":"અંશ","leaf":true,"children":[]}]},{"name":"દેવ","leaf":false,"children":[{"name":"નીલ","leaf":true,"children":[]}]}]},{"name":"દિનેશભાઈ","leaf":false,"children":[{"name":"યશ","leaf":false,"children":[{"name":"ઓમ","leaf":true,"children":[]}]},{"name":"ધ્રુવ","leaf":false,"children":[{"name":"ઈશાન","leaf":true,"children":[]}]}]}]}],"title":"મારો પરિવાર","subtitle":"Sample family"};
@@ -33,6 +44,7 @@ const clean = t => {
   if (PH.test(t?.ph)) n.ph = t.ph;
   for (const k of ['ox', 'oy', 'bx', 'by', 'lt']) if (Number.isFinite(t?.[k])) n[k] = t[k];
   for (const k of ['title', 'subtitle', 'village']) if (typeof t?.[k] === 'string') n[k] = t[k];
+  if (PHOTO_STYLES.some(([k]) => k === t?.ps)) n.ps = t.ps;
   return n;
 };
 // The catalogue owns each tree and its link; legacy keys mirror the open tree.
@@ -53,7 +65,7 @@ let root = viewKey ? { ...fresh(), name: '…' } : initialTree ? clean(JSON.pars
 const treeHistories = new Map();
 const treeContext = () => ({ id: currentTreeId, epoch: treeEpoch });
 const sameTree = ctx => ctx.id === currentTreeId && ctx.epoch === treeEpoch;
-const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'born', 'ph', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle', 'village']); // only real data, not layout fields
+const ser = () => JSON.stringify(root, ['name', 'leaf', 'girl', 'born', 'ph', 'children', 'ox', 'oy', 'bx', 'by', 'lt', 'title', 'subtitle', 'village', 'ps']); // only real data, not layout fields
 const save = () => viewKey ? true : saveCurrentTree();
 // Undo/redo: snapshots of the whole tree (small JSON), capped at 100 steps.
 const hist = initialTree && localStorage.getItem('familyTree') !== initialTree.tree ? {} : readStored('familyTreeHistory', {});
@@ -283,6 +295,60 @@ function setMe(n) {
   const r = scroller.getBoundingClientRect(), [x, y] = spot(n), sx = tx + (x + geo.ox) * z, sy = ty + (y + geo.oy) * z;
   if (sx < 40 || sy < 40 || sx > r.width - 40 || sy > r.height - 40) flyTo([spot(n)], true);
 }
+// Re-dress the small photo circles in the admin's chosen style (root.ps). Runs after each full drawing; on screen,
+// .ps-far / .ps-near / .ps-hidename follow the zoom (#svg.zfar, set in applyZoom); print and the share picture use the near look.
+function stylePhotos() {
+  const ps = root.ps; if (!ps || ps === 'circle') return;
+  const groups = [...svg.querySelectorAll('image')].filter(i => i.getAttribute('href')?.startsWith('/api/photo/')).map(i => i.parentElement);
+  if (!groups.length) return;
+  svg.querySelector('defs').insertAdjacentHTML('beforeend', PS_DEFS);
+  const toRoot = e => svg.getScreenCTM().inverse().multiply(e.getScreenCTM());
+  const pt = (e, x, y) => { const p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(toRoot(e)); };
+  const layer = document.createElementNS('http://www.w3.org/2000/svg', 'g'); svg.append(layer);
+  const img = (h, x, y, w, hh, clip) => `<image href="${h}" x="${x}" y="${y}" width="${w}" height="${hh}" preserveAspectRatio="xMidYMid slice"${clip ? ` clip-path="url(#${clip})"` : ''}/>`;
+  const ribbon = (x, y, name) => { const w = [...name].length * 6.2 + 8;
+    return `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" filter="url(#pssh)"><path d="M${-w / 2 - 7} -8L${w / 2 + 7} -8L${w / 2 + 1} 0L${w / 2 + 7} 8L${-w / 2 - 7} 8L${-w / 2 - 1} 0Z" fill="#7a2e12"/><path d="M${-w / 2} -9.5H${w / 2}V9.5H${-w / 2}Z" fill="#a3431a"/><text text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="700" fill="#fff6e3">${esc(name)}</text></g>`; };
+  const frame = {
+    big: h => `<g transform="scale(1.7)" filter="url(#pssh)"><circle r="16" fill="#fff"/>${img(h, -14.5, -14.5, 29, 29, 'phc')}</g>`,
+    square: h => `<g filter="url(#pssh)"><rect x="-17" y="-17" width="34" height="34" rx="8" fill="#fff3dc"/>${img(h, -14.5, -14.5, 29, 29, 'pssq')}</g>`,
+    polaroid: h => `<g transform="rotate(-6)" filter="url(#pssh)"><rect x="-18" y="-17" width="36" height="43" rx="1.5" fill="#fffdf6"/>${img(h, -15, -14, 30, 30)}<path d="M-9 21.5h18" stroke="#c9b9a0" stroke-linecap="round"/></g>`,
+    wood: h => `<g filter="url(#pssh)"><rect x="-19" y="-19" width="38" height="38" rx="2.5" fill="#6b3e1e" stroke="#3d220e"/><rect x="-15.5" y="-15.5" width="31" height="31" fill="#d9b36c"/>${img(h, -14.5, -14.5, 29, 29)}</g>`,
+    stamp: h => `<g filter="url(#pssh)"><rect x="-18" y="-18" width="36" height="36" fill="#fffdf6" stroke="#fffdf6" stroke-width="3" stroke-dasharray="2.2 2.2"/>${img(h, -14.5, -14.5, 29, 29)}<rect x="-14.5" y="-14.5" width="29" height="29" fill="none" stroke="#d6c7ad" stroke-width=".8"/></g>`,
+    leafframe: h => `<g transform="rotate(-18)" filter="url(#pssh)"><path d="M0 -24C14 -13 14 13 0 24C-14 13 -14 -13 0 -24Z" fill="#e8f7d2"/>${img(h, -12.5, -22, 25, 44, 'psleaf')}<path d="M0 -24C14 -13 14 13 0 24C-14 13 -14 -13 0 -24Z" fill="none" stroke="#4c8a2c" stroke-width="2"/></g>`,
+    badge: () => `<circle r="8" fill="#fff" stroke="#2f6b1f" stroke-width="2"/><path d="M-4 -1.5h1.6l1-1.6h2.8l1 1.6H4v4.6h-8z" fill="#2f6b1f"/><circle cy=".8" r="1.4" fill="#fff"/>`,
+  };
+  for (const g of groups) {
+    try {
+      const h = g.querySelector('image').getAttribute('href'), box = g.closest('[data-i]'), n = box && nodes.find(p => p.i === +box.dataset.i);
+      const name = box?.querySelector('text.lbl') || g.nextElementSibling; // trunk: the name follows its photo
+      if (frame[ps]) { g.innerHTML = frame[ps](h); continue; }
+      if (ps === 'photoleaf') {
+        if (!n?.leaf) { const c = g.querySelectorAll('circle'); c[c.length - 1].setAttribute('stroke', '#5a3418'); c[c.length - 1].setAttribute('stroke-width', '3'); continue; }
+        const rot = (g.getAttribute('transform').match(/rotate\(([-\d.]+)\)/) || [0, 0])[1], flip = /rotate\(180\)/.test(name.getAttribute('transform') || '');
+        g.outerHTML = `<g clip-path="url(#pslc)"><g mask="url(#psmask)">${img(h, 2, -25, 46, 46).replace('<image', `<image transform="rotate(${rot} 25 -2)"`)}</g></g><path d="M-46 0 C-30 -19 10 -24 52 -3 C16 18 -28 17 -46 0Z" fill="none" stroke="#4f8a2f" stroke-width="1.4"/>`;
+        name.setAttribute('x', flip ? 26 : -24); name.setAttribute('font-size', Math.min(parseFloat(name.getAttribute('font-size')), 12));
+        continue;
+      }
+      // the rest sit on top, at the person's place: middle of the leaf, or the middle of the name
+      let a;
+      if (n?.leaf) { const o = box.querySelectorAll('path')[2], b = o.getBBox(); a = pt(o, b.x + b.width / 2, b.y + b.height / 2); }
+      else { const k = Math.floor(name.getNumberOfChars() / 2), c = name.getStartPositionOfChar(k); a = pt(name, c.x, c.y); }
+      const who = n?.name || name.textContent.trim();
+      g.remove();
+      if (ps === 'medal') {
+        name.classList.add('ps-hidename');
+        layer.insertAdjacentHTML('beforeend', `<circle class="ps-far" cx="${a.x.toFixed(1)}" cy="${(a.y - (n?.leaf ? 0 : 12)).toFixed(1)}" r="8" fill="#f2c94c" stroke="#fff" stroke-width="2.4"/>`
+          + `<g class="ps-near"><g transform="translate(${a.x.toFixed(1)} ${a.y.toFixed(1)})"><g filter="url(#pssh)"><circle r="21" fill="#fff6e3"/>${img(h, -18, -18, 36, 36, 'phc')}</g><circle r="19.5" fill="none" stroke="url(#psgold)" stroke-width="2.4"/></g>${ribbon(a.x, a.y + 24, who)}</g>`);
+      } else if (ps === 'hang') {
+        if (!n?.leaf) name.setAttribute('visibility', 'hidden'); // the plate carries his name
+        const y0 = a.y + (n?.leaf ? 6 : 0), w = [...who].length * 6.2 + 8;
+        layer.insertAdjacentHTML('beforeend', `<g><path d="M${a.x} ${y0}L${a.x - 13} ${y0 + 20}M${a.x} ${y0}L${a.x + 13} ${y0 + 20}" stroke="#c9a46a" stroke-width="1.1"/><circle cx="${a.x}" cy="${y0}" r="2" fill="#6b4a22"/><g transform="translate(${a.x} ${y0 + 39})" filter="url(#pssh)"><rect x="-19" y="-19" width="38" height="38" rx="2" fill="#6b3e1e" stroke="#3d220e"/><rect x="-15.5" y="-15.5" width="31" height="31" fill="#e9d2a0"/>${img(h, -14.5, -14.5, 29, 29)}<rect x="${-w / 2 - 3}" y="21" width="${w + 6}" height="15" rx="2" fill="#f3e3c3" stroke="#8a6a4a" stroke-width=".8"/><text y="28.8" text-anchor="middle" dominant-baseline="central" font-size="10" font-weight="700" fill="#4a2c12">${esc(who)}</text></g></g>`);
+      } else if (ps === 'locket') {
+        layer.insertAdjacentHTML('beforeend', `<g transform="translate(${a.x.toFixed(1)} ${a.y.toFixed(1)})"><path d="M0 0L0 24" stroke="#d4af37" stroke-width="1.6"/><circle r="2.6" fill="#d4af37"/><g transform="translate(0 46)" filter="url(#pssh)"><circle r="23" fill="#f3e3b5"/>${img(h, -21, -21, 42, 42, 'phc')}<circle r="22" fill="none" stroke="#d4af37" stroke-width="3"/></g></g>`);
+      }
+    } catch { /* leave that photo as a small circle */ }
+  }
+}
 function render() {
   if (growing) stopGrow(); // A new view must never inherit an unfinished Grow session.
   // Names, relationship tags and label positions do not change the decorative canopy.
@@ -501,7 +567,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const fwd = dbez(P, 0.68)[0] >= 0, Q = fwd ? P : [...P].reverse();
     defs += `<path id="b${c.i}" d="M${Q[0]} C${Q[1]} ${Q[2]} ${Q[3]}"/>`;
     // દીકરી's branch: a rose band behind her name (sized and placed in placeBands once names have settled)
-    names += `<g data-i="${c.i}">${c.girl ? `<use class="band" href="#b${c.i}" fill="none" stroke="#d9779a" stroke-opacity=".9" stroke-linecap="round" visibility="hidden"/>` : ''}<text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="${c.girl ? '#7a1f45' : '#2a1608'}" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}</g>`;
+    names += `<g data-i="${c.i}">${c.girl ? `<use class="band" href="#b${c.i}" fill="none" stroke="#d9779a" stroke-opacity=".9" stroke-linecap="round" visibility="hidden"/>` : ''}<text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="${c.girl ? '#7a1f45' : '#2a1608'}" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}${c.ph ? `<g class="bph">${photoSVG(c.ph, 15, c.girl ? '#fff0f5' : '#fff3dc')}</g>` : ''}</g>`;
   }));
   // Smaller families: invisible guide lines through the empty parts of the crown, for extra leaves to fill it.
   // No wood is drawn there: a branch without a name would look like a missing person.
@@ -621,6 +687,13 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     u.setAttribute('stroke-dasharray', `${w.toFixed(1)} 99999`); u.setAttribute('stroke-dashoffset', (w / 2 - parseFloat(t.firstChild.getAttribute('startOffset'))).toFixed(1));
     u.removeAttribute('visibility');
   }
+  for (const p of svg.querySelectorAll('.bph')) { // branch person's photo: on his branch, just before his name (after it if there's no room)
+    const t = p.parentElement.querySelector('text.lbl'), tp = t.firstChild, path = document.getElementById(tp.getAttribute('href').slice(1));
+    const len = path.getTotalLength(), off = parseFloat(tp.getAttribute('startOffset')), half = t.getComputedTextLength() / 2, gap = 15 + 5;
+    const at = off - half - gap >= 15 ? off - half - gap : Math.min(len - 15, off + half + gap), q = path.getPointAtLength(at);
+    p.setAttribute('transform', `translate(${q.x.toFixed(1)} ${q.y.toFixed(1)})`);
+  }
+  if (!live) stylePhotos();
   if (!live) paintFoliage(foliageCache.scene, ox, oy);
   // keep the view still when the drawing's extents change (e.g. a branch dragged outward)
   if (prevO) { tx -= (ox - prevO[0]) * z; ty -= (oy - prevO[1]) * z; applyZoom(); }
@@ -671,23 +744,65 @@ new ResizeObserver(() => {
   const top = parseFloat(menu.style.top) || 8;
   if (top + menu.offsetHeight > innerHeight - 8) menu.style.top = Math.max(8, innerHeight - menu.offsetHeight - 8) + 'px';
 }).observe(menu);
-// Admin picks a photo: centre-crop to a 256×256 JPEG on the phone (a few KB), upload under a new random id, return the id.
-async function uploadPhoto(file) {
+// Admin picks a photo → square crop in the edit box (cropPhoto) → 256×256 JPEG uploaded under a new random id. Returns the id, or null if cancelled.
+// on.start(canvas) when the upload begins, on.progress(0…1) while it goes (XHR: fetch can't report upload progress).
+async function uploadPhoto(file, on) {
   const url = URL.createObjectURL(file);
   try {
     // an <img> (not createImageBitmap) opens big iPhone camera photos reliably
     const img = new Image(); img.src = url;
     await img.decode().catch(() => { throw new Error('Could not open this photo, try another one'); });
-    const w = img.naturalWidth, h = img.naturalHeight, s = Math.min(w, h), c = document.createElement('canvas');
-    c.width = c.height = 256;
-    c.getContext('2d').drawImage(img, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 256, 256);
+    const c = await cropPhoto(img);
+    if (!c) return null;
+    on.start(c);
     const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.85));
     if (!blob) throw new Error('Could not shrink this photo, try another one');
     const id = [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghijklmnopqrstuvwxyz234567'[b & 31]).join('');
-    const r = await fetch('/api/photo/' + id, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: blob }).catch(() => null);
-    if (!r?.ok) throw new Error((await r?.json().catch(() => null))?.error || (r ? `Upload failed (${r.status})` : 'Upload failed, check the internet'));
+    const r = await new Promise(ok => {
+      const x = new XMLHttpRequest(); x.open('PUT', '/api/photo/' + id); x.setRequestHeader('content-type', 'image/jpeg');
+      x.upload.onprogress = e => { if (e.lengthComputable) on.progress(e.loaded / e.total); };
+      x.onload = () => ok(x); x.onerror = x.onabort = () => ok(null); x.send(blob);
+    });
+    if (!r || r.status < 200 || r.status > 299) { let m = null; try { m = JSON.parse(r.responseText).error; } catch {} throw new Error(m || (r ? `Upload failed (${r.status})` : 'Upload failed, check the internet')); }
+    on.progress(1);
     return id;
   } finally { URL.revokeObjectURL(url); }
+}
+// Square crop: drag to move, pinch / slider / mouse wheel to zoom (the photo always covers the square). Resolves a 256×256 canvas, or null on Cancel.
+function cropPhoto(img) {
+  return new Promise(done => {
+    const box = document.getElementById('mCrop'), view = box.querySelector('.cropbox'), pic = document.getElementById('mCropImg'), zoom = document.getElementById('mZoom');
+    pic.src = img.src; box.hidden = false; zoom.value = 1;
+    const S = view.clientWidth, base = S / Math.min(img.naturalWidth, img.naturalHeight); // zoom 1 = the short side fills the square
+    let z = 1, x = (S - img.naturalWidth * base) / 2, y = (S - img.naturalHeight * base) / 2; // x, y = photo's top-left in the square (px)
+    const show = () => {
+      const w = img.naturalWidth * base * z, h = img.naturalHeight * base * z;
+      x = Math.min(0, Math.max(S - w, x)); y = Math.min(0, Math.max(S - h, y));
+      pic.style.width = w + 'px'; pic.style.transform = `translate(${x}px, ${y}px)`;
+    };
+    const zoomAt = (nz, cx, cy) => { nz = Math.min(4, Math.max(1, nz)); x = cx - (cx - x) * nz / z; y = cy - (cy - y) * nz / z; z = nz; zoom.value = z; show(); };
+    show();
+    zoom.oninput = () => zoomAt(+zoom.value, S / 2, S / 2);
+    const pts = new Map(), at = e => { const b = view.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    const now = () => { const p = [...pts.values()]; return p.length > 1 ? { c: [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2], d: Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]) } : p.length ? { c: p[0], d: 0 } : null; };
+    let prev = null;
+    view.onpointerdown = e => { view.setPointerCapture(e.pointerId); pts.set(e.pointerId, at(e)); prev = now(); };
+    view.onpointermove = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, at(e)); const s = now();
+      if (prev && s) { if (s.d && prev.d) zoomAt(z * s.d / prev.d, s.c[0], s.c[1]); x += s.c[0] - prev.c[0]; y += s.c[1] - prev.c[1]; show(); }
+      prev = s;
+    };
+    view.onpointerup = view.onpointercancel = e => { pts.delete(e.pointerId); prev = now(); };
+    view.onwheel = e => { e.preventDefault(); const p = at(e); zoomAt(z * Math.exp(-e.deltaY / 300), p[0], p[1]); };
+    const end = c => { box.hidden = true; pic.removeAttribute('src'); done(c); };
+    document.getElementById('mCropX').onclick = () => end(null);
+    document.getElementById('mCropOk').onclick = () => {
+      const c = document.createElement('canvas'), k = 1 / (base * z); c.width = c.height = 256;
+      c.getContext('2d').drawImage(img, -x * k, -y * k, S * k, S * k, 0, 0, 256, 256);
+      end(c);
+    };
+  });
 }
 function openMenu(n, x, y) {
   if (viewKey) return;
@@ -700,9 +815,13 @@ function openMenu(n, x, y) {
     <b>✏️ ${esc(n.name || 'New person')}${oldParent ? `<small style="font-weight:400"> · ${childOf(n)}</small>` : ''}</b>
     <label class="f">Name<input id="mName" value="${esc(n.name)}" placeholder="Name"></label>
     ${n !== root ? `<label class="r girl"><input id="mGirl" type="checkbox" ${n.girl ? 'checked' : ''}> દીકરી (girl)</label>` : ''}
-    <div class="f">Photo<span class="r" style="font-weight:400"><img id="mPhImg" class="mph" alt=""${n.ph ? ` src="${photoURL(n.ph)}"` : ' hidden'}>
+    <div class="f">Photo<span class="r" style="font-weight:400"><span class="phw"><img id="mPhImg" class="mph" alt=""${n.ph ? ` src="${photoURL(n.ph)}"` : ' hidden'}><svg id="mPhRing" class="phring" viewBox="0 0 60 60" hidden><circle cx="30" cy="30" r="28" pathLength="100"/></svg></span>
       <label class="btn"><input id="mPh" type="file" accept="image/*" style="position:absolute;width:1px;height:1px;opacity:0">📷 <span id="mPhT">${n.ph ? 'Change' : 'Add photo'}</span></label>
-      <button id="mPhX" type="button"${n.ph ? '' : ' hidden'}>✕ Remove</button></span><small id="mPhS"></small></div>
+      <button id="mPhX" type="button"${n.ph ? '' : ' hidden'}>✕ Remove</button></span><small id="mPhS"></small>
+      <div id="mCrop" class="crop" hidden><div class="cropbox"><img id="mCropImg" alt=""></div>
+        <label class="r zoom">🔍<input id="mZoom" type="range" min="1" max="4" step="0.01" value="1" aria-label="Zoom"></label>
+        <small>Drag to move · pinch or slide to zoom. The circle is what shows on the tree.</small>
+        <div class="r end"><button id="mCropX" type="button">Cancel</button><button id="mCropOk" type="button" class="primary">✓ Use</button></div></div></div>
     <label class="f">Age <small style="font-weight:400">(optional · used for મોટા/નાના)</small><input id="mAge" type="number" inputmode="numeric" min="0" max="130" placeholder="e.g. 38" value="${ageOf(n) ?? ''}"></label>
     <div id="mSons" class="f">Children${n.children.length ? `<small style="font-weight:400">${n.children.map(c => esc(c.name || '?')).join(', ')}</small>` : ''}
       <div id="mKids"></div>
@@ -742,11 +861,19 @@ function openMenu(n, x, y) {
   };
   $('mAdd').onclick = addBox;
   let photo = null; // null = unchanged, '' = removed, else the new photo id (already uploaded)
-  $('mPhX').onclick = () => { photo = ''; $('mPhImg').hidden = $('mPhX').hidden = true; $('mPhT').textContent = 'Add photo'; };
+  $('mPhX').onclick = () => { photo = ''; $('mPhImg').hidden = $('mPhX').hidden = true; $('mPhRing').toggleAttribute('hidden', true); $('mPhT').textContent = 'Add photo'; };
   $('mPh').onchange = async () => {
     const file = $('mPh').files[0]; if (!file) return;
-    $('mPhS').textContent = 'Uploading…';
-    try { photo = await uploadPhoto(file); $('mPhImg').src = photoURL(photo); $('mPhImg').hidden = $('mPhX').hidden = false; $('mPhT').textContent = 'Change'; $('mPhS').textContent = ''; }
+    $('mPhS').textContent = '';
+    try {
+      const ring = $('mPhRing'), arc = ring.firstChild, old = $('mPhImg').getAttribute('src'), wasHidden = $('mPhImg').hidden;
+      const id = await uploadPhoto(file, {
+        start: c => { $('mPhImg').src = c.toDataURL('image/jpeg', 0.85); $('mPhImg').hidden = false; $('mPhImg').classList.add('up'); ring.toggleAttribute('hidden', false); arc.style.strokeDashoffset = 100; $('mPhS').textContent = 'Uploading…'; },
+        progress: f => { arc.style.strokeDashoffset = 100 - 100 * Math.max(0.06, f); }, // a little arc shows at once, so it's clear something is happening
+      }).catch(e => { ring.toggleAttribute('hidden', true); $('mPhImg').classList.remove('up'); if (old) $('mPhImg').src = old; else $('mPhImg').hidden = wasHidden; throw e; });
+      if (!id) { $('mPh').value = ''; return; } // cancelled
+      photo = id; $('mPhImg').classList.remove('up'); $('mPhX').hidden = false; $('mPhT').textContent = 'Change'; $('mPhS').textContent = '✓ Uploaded';
+      setTimeout(() => { ring.toggleAttribute('hidden', true); if ($('mPhS')?.textContent === '✓ Uploaded') $('mPhS').textContent = ''; }, 700); }
     catch (e) { $('mPhS').textContent = '⚠️ ' + e.message; }
     $('mPh').value = '';
   };
@@ -788,11 +915,15 @@ function openTitle(x, y) {
     <label class="f">Title<input id="tTitle" value="${esc(root.title ?? 'રાદડિયા પરિવાર')}"></label>
     <label class="f">Subtitle<input id="tSub" value="${esc(root.subtitle ?? 'Radadiya Parivar')}" placeholder="(optional)"></label>
     <label class="f">મૂળ ગામ (native village)<input id="tVil" value="${esc(root.village ?? '')}" placeholder="(optional) e.g. મોટા આંકડિયા, અમરેલી"></label>
+    <label class="f">Photo style <small style="font-weight:400">(how photos look on this tree; preview while you pick)</small><select id="tPs">${PHOTO_STYLES.map(([k, t]) => `<option value="${k}"${(root.ps || 'circle') === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
     <div class="r end"><span style="flex:1"></span><button id="mClose">Cancel</button><button id="mSave" class="primary">Save</button></div>`;
+  const oldPs = root.ps, setPs = v => { if (v && v !== 'circle') root.ps = v; else delete root.ps; };
+  document.getElementById('tPs').onchange = e => { setPs(e.target.value); render(); }; // live preview; Cancel puts it back
   const save = () => { root.title = document.getElementById('tTitle').value.trim(); root.subtitle = document.getElementById('tSub').value.trim(); root.village = document.getElementById('tVil').value.trim(); if (!root.village) delete root.village; closeMenu(); update(); };
-  document.getElementById('mClose').onclick = closeMenu;
+  const cancel = () => { if (root.ps !== oldPs) { setPs(oldPs); render(); } closeMenu(); };
+  document.getElementById('mClose').onclick = cancel;
   document.getElementById('mSave').onclick = save;
-  menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') closeMenu(); if (e.key === 'Enter') { e.preventDefault(); save(); } };
+  menu.onkeydown = e => { if (e.isComposing || e.keyCode === 229) return; if (e.key === 'Escape') cancel(); if (e.key === 'Enter' && e.target.tagName !== 'SELECT') { e.preventDefault(); save(); } };
   showMenu(x, y);
   document.getElementById('tTitle').focus();
 }
@@ -807,7 +938,8 @@ async function snapshot() {
   if (fol.width) g.drawImage(fol, x, y, w, h);
   const copy = svg.cloneNode(true);
   copy.querySelector('#hl')?.replaceChildren(); copy.querySelector('#handles')?.replaceChildren();
-  copy.querySelectorAll('.tag, .privacy').forEach(t => t.remove()); // personal "view as me" tags (and the Privacy link) stay off the shared picture
+  copy.querySelectorAll('.tag, .privacy, .ps-far').forEach(t => t.remove());
+  copy.querySelectorAll('.ps-hidename').forEach(t => t.setAttribute('visibility', 'hidden')); // medallion style: pictures show the zoomed-in look // personal "view as me" tags (and the Privacy link) stay off the shared picture
   copy.setAttribute('font-family', "'Noto Serif Gujarati', 'Noto Sans Gujarati', 'Gujarati Sangam MN', Shruti, serif");
   const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)], { type: 'image/svg+xml' }));
   try { const img = new Image(); img.src = url; await img.decode(); g.drawImage(img, x, y, w, h); }
@@ -1346,6 +1478,7 @@ function applyZoom() {
   frame = requestAnimationFrame(() => {
     frame = 0;
     wrapEl.style.transform = `translate(${tx}px, ${ty}px) scale(${z})`;
+    svg.classList.toggle('zfar', z < 0.8); // medallion photo style: gold dots when zoomed out
     clearTimeout(detailT); detailT = setTimeout(drawDetail, 450);
     if (z === lastZ) return;
     lastZ = z;
@@ -1871,7 +2004,8 @@ async function printImage() {
   const copy = svg.cloneNode(true);
   copy.querySelector('#growLines')?.remove();
   copy.querySelector('#hl')?.replaceChildren(); copy.querySelector('#handles')?.replaceChildren();
-  copy.querySelectorAll('.tag, .privacy').forEach(t => t.remove());
+  copy.querySelectorAll('.tag, .privacy, .ps-far').forEach(t => t.remove());
+  copy.querySelectorAll('.ps-hidename').forEach(t => t.setAttribute('visibility', 'hidden')); // medallion style: pictures show the zoomed-in look
   copy.querySelectorAll('[data-grow]').forEach(e => { e.style.animation = ''; delete e.dataset.grow; });
   copy.querySelectorAll('g[fill="url(#barkp)"]').forEach(e => e.setAttribute('fill', '#5a3418'));
   [...copy.querySelectorAll('text')].filter(t => t.querySelector('a')).forEach(t => t.remove()); // real credit links sit over the picture

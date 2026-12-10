@@ -56,6 +56,15 @@ button.me { margin-top: 6px; font: 600 13px system-ui; border: 1px solid #e2c36a
 #relCard .pair { display: flex; gap: 12px; margin-bottom: 6px; } #relCard .pair .who { flex: 1; min-width: 0; } #relCard .pair img { width: 40px; height: 40px; }
 #relCard .age { display: inline-block; background: #e8f5dc; color: #2f6b1f; border-radius: 999px; padding: 0 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .mph { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: #d8c3a5; flex: none; }
+.phw { position: relative; display: inline-flex; }
+.phring { position: absolute; left: -4px; top: -4px; width: 60px; height: 60px; transform: rotate(-90deg); pointer-events: none; } .phring[hidden] { display: none; }
+.phring circle { fill: none; stroke: #2f6b1f; stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 100; transition: stroke-dashoffset .25s; }
+.mph.up { opacity: .6; }
+.crop { display: grid; gap: 8px; margin-top: 8px; } .crop[hidden] { display: none; }
+.cropbox { position: relative; width: min(260px, 100%); aspect-ratio: 1; overflow: hidden; border-radius: 12px; background: #2a1608; touch-action: none; cursor: grab; margin: 0 auto; }
+.cropbox img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; user-select: none; -webkit-user-select: none; -webkit-user-drag: none; pointer-events: none; }
+.cropbox::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff9, 0 0 0 999px #0002; pointer-events: none; }
+.crop .zoom { gap: 8px; align-items: center; } .crop .zoom input { flex: 1; }
 #relCard > button { position: absolute; top: 6px; right: 6px; font: inherit; border: 1px solid #d6b896; background: #fff; border-radius: 999px; width: 28px; height: 28px; cursor: pointer; }
 @media print { #relCard { display: none !important; } }
 #posterQR { display: none; }
@@ -235,3 +244,8 @@ body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700);
 /* દીકરી tick in the edit box: turns pink when ticked */
 #menu label.girl { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 13px; white-space: nowrap; padding: 2px 8px; border: 1px solid #e3cfb2; border-radius: 999px; background: #fff; }
 #menu label.girl:has(input:checked) { border-color: #d98aa5; background: #fdeef3; color: #8a2f52; }
+
+/* Photo style "medallion": gold dots when zoomed out, medallion + ribbon (instead of the name) when zoomed in; print = zoomed in */
+#svg.zfar .ps-near, #svg:not(.zfar) .ps-far { display: none; }
+#svg:not(.zfar) .ps-hidename { visibility: hidden; }
+@media print { #svg .ps-far { display: none !important; } #svg .ps-near { display: inline !important; } #svg .ps-hidename { visibility: hidden !important; } }
