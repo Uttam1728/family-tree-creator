@@ -181,19 +181,23 @@ const FORK_DARK = 0.45;                                               // how dar
 const smooth = a => a.map((r, j) => (a[Math.max(0, j - 1)] + 2 * r + a[Math.min(a.length - 1, j + 1)]) / 4);
 // every wood piece remembers its person (taps) and generation (grow); it's moved so it grows out of `from` when scaled
 const pieces = [];
-// branch names are painted ON the round bark, like a name carved into a branch: each wood piece gets a see-through
-// skin (same shape) showing the names picture, projected straight from the front. So a name wraps round its branch,
-// and from the side you see just the part of it on the curve facing you. The picture comes later (paintWoodNames).
-const woodNameMat = new THREE.MeshBasicMaterial({ transparent: true, vertexColors: true, depthWrite: false, toneMapped: false, side: THREE.DoubleSide,
-  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, visible: false });
-function addMesh(geo, from, i, gen, names = false) {
+// names on the wood are painted ON the round bark, like a name carved into a branch: a wood piece gets a see-through
+// skin (same shape) showing its own name's picture, projected straight from the front. So a name wraps round its
+// branch, and from the side you see just the part of it on the curve facing you. Each branch has its own small sharp
+// picture with only its own name (so a neighbour's name never smears onto it); the trunk has one for all its names.
+// The pictures come later (paintWoodNames). nameMats: '7' (a branch's person) / 'trunk' -> its material.
+const nameMats = new Map();
+const nameMat = key => nameMats.get(key) || nameMats.set(key, new THREE.MeshBasicMaterial({ transparent: true, vertexColors: true,
+  depthWrite: false, toneMapped: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+  visible: false })).get(key);
+function addMesh(geo, from, i, gen, nameKey = null) {
   let skin = null;
-  if (names) {                                                    // before bending: where each point sits on the flat drawing
+  if (nameKey !== null) {                                         // before bending: where each point sits on the flat drawing
     const p = geo.attributes.position, n = geo.attributes.normal;
     const uv = new Float32Array(p.count * 2), col = new Float32Array(p.count * 4).fill(1);
     for (let k = 0; k < p.count; k++) {
       uv[2 * k] = (p.getX(k) + W / 2) / W; uv[2 * k + 1] = (p.getY(k) + H / 2) / H;
-      col[4 * k + 3] = THREE.MathUtils.smoothstep(-n.getZ(k), -0.05, 0.15);  // only the back has no name (tube normals point inward)
+      col[4 * k + 3] = THREE.MathUtils.smoothstep(-n.getZ(k), 0.05, 0.3);   // fades out round the sides, none on the back (normals point inward)
     }
     skin = new THREE.BufferGeometry();
     skin.setIndex(geo.index);
@@ -205,7 +209,7 @@ function addMesh(geo, from, i, gen, names = false) {
   const ms = new THREE.Mesh(geo, bark);
   ms.position.copy(from); ms.castShadow = ms.receiveShadow = true;
   ms.userData = { i, gen };
-  if (skin) { skin.setAttribute('position', geo.attributes.position); ms.add(new THREE.Mesh(skin, woodNameMat)); }
+  if (skin) { skin.setAttribute('position', geo.attributes.position); ms.add(new THREE.Mesh(skin, nameMat(nameKey))); }
   scene.add(ms); pieces.push(ms);
   return ms;
 }
@@ -268,7 +272,7 @@ function radiusForChildren(p) {
   // one piece: the trunk itself rounds off at the top (a separate dome left a seam where the two met)
   roundEnd(pts, tr, 0.8, true);                                         // low, flat top: hidden by the branches, no bump between them
   const sh = forkShade(pts, tr, false, true).map((x, j) => x - 0.25 * Math.exp(-(pts[j].y - pts[0].y) / (rBase * 0.6)));   // dark at the foot too
-  addMesh(tube(pts, tr, 32, sh), pts[0].clone(), 0, 0, true);
+  addMesh(tube(pts, tr, 32, sh), pts[0].clone(), 0, 0, 'trunk');
   // roots: wavy, tapering arms that start deep inside the trunk (no ring where they meet it), run out over the
   // ground and dive into it (the tip ends under the grass, no spike), all round the trunk
   const foot = pts[1].clone().setZ(-rBase);                        // ground level (pts[0] is the sunk foot)
@@ -337,7 +341,7 @@ for (const p of branches) {
   pts.reverse(); r.reverse();
   roundEnd(pts, r, p.kids ? 0.8 : 1, true);
   const shade = forkShade(pts, r, true, p.kids > 0, 0.18);
-  addMesh(tube(pts, r, start > 20 ? 20 : 12, shade), origin, p.i, generation, true);
+  addMesh(tube(pts, r, start > 20 ? 20 : 12, shade), origin, p.i, generation, String(p.i));
 }
 
 // 3D named leaves: the app's leaf outline, curled, at the drawing's place/angle/size
@@ -459,10 +463,12 @@ scene.add(ground);
   const lawnMap = new THREE.CanvasTexture(lawnCanvas);
   lawnMap.colorSpace = THREE.SRGBColorSpace;
   const lawn = new THREE.Mesh(new THREE.CircleGeometry(spread * 1.08, 64), new THREE.MeshStandardMaterial({
-    map: lawnMap, roughness: 1, transparent: true, depthWrite: false
+    map: lawnMap, roughness: 1, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8   // always wins over the pale ground just below
   }));
-  lawn.rotation.x = -Math.PI / 2; lawn.scale.y = 0.8; lawn.position.y = y + 0.4; lawn.receiveShadow = true;
-  lawn.renderOrder = ground.renderOrder;
+  lawn.rotation.x = -Math.PI / 2; lawn.scale.y = 0.8; lawn.position.y = y + 1.5; lawn.receiveShadow = true;
+  // drawn right after the ground: from low down the two are too close to tell apart, and the pale ground showed through
+  lawn.renderOrder = ground.renderOrder + 0.25;
   scene.add(lawn);
   for (let tuft = 0; tuft < 2400; tuft++) {
     const angle = random() * Math.PI * 2, radius = 0.06 + 0.94 * Math.sqrt(random());
@@ -529,13 +535,20 @@ function syncNames() {
       for (const a of ['font-size', 'stroke-width']) if (t.hasAttribute(a)) t.setAttribute(a, +t.getAttribute(a) * k);
     }
   }
-  paintWoodNames(fresh);                                          // first: the cards below move the names out of `fresh`
   paintRoute(fresh.querySelector('#hl')?.innerHTML || '');
+  const defs = [...fresh.querySelectorAll('defs')].map(d => new XMLSerializer().serializeToString(d)).join('');
+  const wood = new Map();                                         // '7' / 'trunk' -> { x0, y0, x1, y1, els }: names per wood piece
   const seen = new Set();
   for (const el of [...fg.querySelectorAll(':scope > [data-i], :scope > #title')]) {
     const key = keyOf(el), r = el.getBoundingClientRect();
     if (!r.width) continue;
     seen.add(key);
+    if (isWoodName(el)) {                                         // copied now: the card below takes the element itself
+      const k = el.querySelector('textPath') ? el.getAttribute('data-i') : 'trunk';
+      const x = (r.left - s.left) * u, y = (r.top - s.top) * u, b = wood.get(k) || { x0: x, y0: y, x1: x, y1: y, els: [] };
+      Object.assign(b, { x0: Math.min(b.x0, x), y0: Math.min(b.y0, y), x1: Math.max(b.x1, x + r.width * u), y1: Math.max(b.y1, y + r.height * u) });
+      b.els.push(el.cloneNode(true)); wood.set(k, b);
+    }
     let c = cards.get(key);
     if (!c) {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), g = document.createElementNS(svg.namespaceURI, 'g');
@@ -559,20 +572,22 @@ function syncNames() {
     c.obj.position.copy(bend(at));
   }
   fresh.remove();
+  paintWoodNames(wood, defs);
   for (const [key, c] of cards) if (!seen.has(key)) { scene.remove(c.obj); c.svg.remove(); cards.delete(key); }
   sharpNow = 0; sharpen();
 }
 // a person's name on the wood: along their branch or in the trunk list (not a leaf name, not the family name)
 const isWoodName = el => el.matches('[data-i]') && !el.matches('[transform*="rotate"]');
 
-// The bark's names picture: the drawing with only the wood names (and their photos/tags), as one big texture.
-// A picture can't use the page's web font, so the Gujarati font is fetched once and put inside it.
+// The bark's names pictures: one small picture per wood piece with just its names (and photos/tags), sharp at the
+// same density however big the tree is. A picture can't use the page's web font, so the Gujarati font is fetched once
+// and put inside each (only the bold weight the names use, to keep them light).
 let fontCSS = null;
 async function embeddedFont() {
   if (fontCSS !== null) return fontCSS;
   try {
     const css = await (await fetch(document.querySelector('link[href*="fonts.googleapis"]').href)).text();
-    const faces = css.split('/*').filter(b => /^\s*(gujarati|latin)\s*\*\//.test(b)).map(b => b.slice(b.indexOf('*/') + 2));
+    const faces = css.split('/*').filter(b => /^\s*(gujarati|latin)\s*\*\//.test(b) && /font-weight:\s*700/.test(b)).map(b => b.slice(b.indexOf('*/') + 2));
     const urls = [...new Set(faces.join('').match(/https:[^)'"]+/g) || [])];
     const data = await Promise.all(urls.map(inlinePrintAsset));
     fontCSS = urls.reduce((all, url, k) => all.split(url).join(data[k]), faces.join(''));
@@ -580,42 +595,47 @@ async function embeddedFont() {
   return fontCSS;
 }
 const photoData = new Map();                                      // photo url -> data url (a picture can't load links)
-let woodNow = '', woodTurn = 0;
-async function paintWoodNames(fresh) {
-  const copy = fresh.cloneNode(true), og = copy.querySelector(':scope > g');
-  [...og.children].forEach(c => { if (c.tagName !== 'defs' && !(c.matches('[data-i]') && isWoodName(c))) c.remove(); });
-  copy.removeAttribute('style'); copy.removeAttribute('class');
-  const k = Math.min(renderer.capabilities.maxTextureSize, PHONE ? 4096 : 8192) / Math.max(W, H);
-  copy.setAttribute('width', Math.round(W * k)); copy.setAttribute('height', Math.round(H * k));
-  const turn = ++woodTurn;
-  for (const img of copy.querySelectorAll('image[href^="/api/photo/"]')) {
-    const url = img.getAttribute('href');
-    if (!photoData.has(url)) photoData.set(url, await inlinePrintAsset(url).catch(() => ''));
-    photoData.get(url) ? img.setAttribute('href', photoData.get(url)) : img.remove();
+const woodNow = new Map();                                        // key -> the picture source now on it (skip unchanged)
+const NAME_PX = PHONE ? 6 : 9, NAME_MAX = PHONE ? 2048 : 4096;    // picture pixels per drawing unit; biggest side
+let woodTurn = 0;
+async function paintWoodNames(wood, defs) {
+  const turn = ++woodTurn, NS = 'http://www.w3.org/2000/svg';
+  for (const [key, m] of nameMats) if (!wood.has(key)) m.visible = false;      // that name is gone (or hidden)
+  const font = await embeddedFont();
+  for (const [key, b] of wood) {
+    if (turn !== woodTurn) return;                                // a newer set of names came in meanwhile
+    const mat = nameMats.get(key);
+    if (!mat) continue;                                           // (a name with no wood of its own)
+    for (const img of b.els.flatMap(e => [...e.querySelectorAll('image[href^="/api/photo/"]')])) {
+      const url = img.getAttribute('href');
+      if (!photoData.has(url)) photoData.set(url, await inlinePrintAsset(url).catch(() => ''));
+      photoData.get(url) ? img.setAttribute('href', photoData.get(url)) : img.remove();
+    }
+    const x = b.x0 - PAD, y = b.y0 - PAD, w = b.x1 - b.x0 + 2 * PAD, h = b.y1 - b.y0 + 2 * PAD;   // clear edge: nothing past it
+    const px = Math.min(NAME_PX, NAME_MAX / w, NAME_MAX / h), pw = Math.round(w * px), ph = Math.round(h * px);
+    const src = `<svg xmlns="${NS}" width="${pw}" height="${ph}" viewBox="${x} ${y} ${w} ${h}">`
+      + `<style>${font}text{font-family:'Noto Serif Gujarati',serif}</style>${defs}`
+      + `<g transform="translate(${TX} ${TY})">${b.els.map(e => new XMLSerializer().serializeToString(e)).join('')}</g></svg>`;
+    if (woodNow.get(key) === src) continue;
+    woodNow.set(key, src);
+    try {
+      // a data link, not a blob link: an SVG picture is redrawn from its link each time, so the link must not expire
+      const image = new Image(); image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src); await image.decode();
+      if (turn !== woodTurn) return;
+      // (an SVG picture doesn't reliably reach the graphics card directly: draw it on a canvas first)
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+      canvas.width = pw; canvas.height = ph;
+      const t = new THREE.CanvasTexture(canvas);
+      // the font inside the picture loads a moment after the picture itself, so draw again a little later
+      // ponytail: fixed retries; if names ever stay blank on a slow phone, wait on a font-ready signal instead
+      const draw = () => { ctx.clearRect(0, 0, pw, ph); ctx.drawImage(image, 0, 0, pw, ph); t.needsUpdate = true; };
+      draw(); for (const ms of [300, 1000, 2500]) setTimeout(() => woodNow.get(key) === src && draw(), ms);
+      // the skin's flat-drawing coordinates (0..1 over the whole drawing) -> this little picture's own corner
+      t.repeat.set(W / w, H / h); t.offset.set(-x / w, (y + h - H) / h);
+      t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      mat.map?.dispose(); mat.map = t; mat.visible = true; mat.needsUpdate = true;
+    } catch (e) { console.warn('Could not paint a name on the wood.', e); }
   }
-  const style = document.createElementNS(copy.namespaceURI, 'style');
-  style.textContent = (await embeddedFont()) + `text{font-family:'Noto Serif Gujarati',serif}`;
-  copy.prepend(style);
-  const src = new XMLSerializer().serializeToString(copy);
-  if (turn !== woodTurn || src === woodNow) return;               // a newer one is on its way, or nothing changed
-  woodNow = src;
-  // a data link, not a blob link: an SVG picture is redrawn from its link each time, so the link must not expire
-  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
-  try {
-    const image = new Image(); image.src = url; await image.decode();
-    if (turn !== woodTurn) return;
-    // (a big SVG picture doesn't reach the graphics card directly: draw it on a canvas first)
-    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
-    canvas.width = +copy.getAttribute('width'); canvas.height = +copy.getAttribute('height');
-    woodNameMat.map?.dispose();
-    const t = new THREE.CanvasTexture(canvas);
-    // the font inside the picture loads a moment after the picture itself, so draw again a little later
-    // ponytail: fixed retries; if names ever stay blank on a slow phone, wait on a font-ready signal instead
-    const draw = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(image, 0, 0, canvas.width, canvas.height); t.needsUpdate = true; };
-    draw(); for (const ms of [300, 1000, 2500]) setTimeout(() => turn === woodTurn && draw(), ms);
-    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true;
-    woodNameMat.map = t; woodNameMat.visible = true; woodNameMat.needsUpdate = true;
-  } catch (e) { console.warn('Could not paint the branch names.', e); }
 }
 // the gold route + rings: an SVG picture of #hl on a sheet bent like the wood
 const route = new THREE.Mesh(bentPlane(NAME_Z + 2), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false }));
@@ -1036,6 +1056,6 @@ window.captureTree3DForPrint = async (paper = 'A4') => {
     renderer.render(scene, camera);
   }
 };
-window.__t3d = { camera, controls, woodNameMat, scene };                          // for checking views from the browser console
+window.__t3d = { camera, controls, nameMats, scene };                          // for checking views from the browser console
 document.documentElement.classList.add('d3');
 
