@@ -688,16 +688,28 @@ function faceCards() {
 }
 
 // ---------- camera, zoom bar, phone tilt ----------
+// what the starting view fits: the tree itself (wood, leaves, family name), not the whole drawing sheet with its
+// empty margins, which left a small tree on a tall phone. Measured once, before ઊગતું જુઓ shrinks anything.
+let treeBox = null;
 function home() {
+  if (!treeBox) {
+    treeBox = new THREE.Box3();
+    for (const p of pieces) treeBox.expandByObject(p);
+    const t = cards.get('title');
+    if (t) treeBox.expandByPoint(t.obj.position.clone().setX(t.obj.position.x - t.w / 2)).expandByPoint(t.obj.position.clone().setY(t.obj.position.y + t.h / 2));
+  }
+  const cw = (treeBox.max.x - treeBox.min.x) / 2, ch = (treeBox.max.y - treeBox.min.y) / 2;
+  const cx = (treeBox.max.x + treeBox.min.x) / 2, cy = (treeBox.max.y + treeBox.min.y) / 2;
   const top = 70, bottom = 20, free = Math.max(0.5, (bh() - top - bottom) / bh());   // room for the header
-  const bar = box.querySelector('.zoom3').offsetWidth + 16;           // keep the tree clear of the zoom bar on the right
+  const zb = box.querySelector('.zoom3'), side = zb.getBoundingClientRect().top < box.getBoundingClientRect().top + bh() / 2;
+  const bar = side ? zb.offsetWidth + 16 : 0;                          // keep clear of the zoom bar when it's beside the tree (phones: it's below)
   const freeW = Math.max(0.6, (bw() - bar) / bw());
   const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const fit = Math.max(H / 2 / free, (W / 2) / (camera.aspect * freeW)) / tan * 1.05;
+  const fit = Math.max(ch / free, cw / (camera.aspect * freeW)) / tan * 1.05;
   const unitsPerPx = 2 * tan * fit / bh();
   const shift = (bottom - top) / 2 * unitsPerPx, shiftX = bar / 2 * unitsPerPx;
-  controls.target.set(shiftX, -shift, 0);
-  camera.position.set(shiftX, -shift, fit);
+  controls.target.set(cx + shiftX, cy - shift, 0);
+  camera.position.set(cx + shiftX, cy - shift, fit);
   controls.minDistance = fit * 0.12; controls.maxDistance = fit * 1.6;
   controls.update();
 }
