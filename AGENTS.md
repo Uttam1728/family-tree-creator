@@ -8,7 +8,7 @@ A Gujarati family's patrilineal tree drawn as a mango tree. Real family link: `/
 ## Working with the owner
 - Writes in a mix of Gujarati, English and Hinglish; reply in simple English, use Gujarati family terms where relevant.
 - Wants **plans/options first for bigger features**, then builds after "ok". Small bug fixes: just fix.
-- **Deploy only when asked** ("deploy" / "ok deploy"); then commit to `main` and deploy (command below). Never commit `leaf-styles.html` (the owner's scratch file).
+- **Deploy only when asked** ("deploy" / "ok deploy"); then commit to `main` and deploy (command below).
 - Tests mostly on **iPhone Safari**: always check WebKit behaviour (see Testing).
 - Likes the lazy, minimal solution: one HTML file, no frameworks, no build step, no npm deps in the app.
 
@@ -19,7 +19,7 @@ A Gujarati family's patrilineal tree drawn as a mango tree. Real family link: `/
 | `public/create.html` | The app page (editor `/create`, read link `/s/<key>`, edit link `/e/<key>` via `_redirects`). |
 | `public/_redirects` | `/e/* /create 200`. |
 | `public/style.css` | All CSS. |
-| `public/app.js` | All app JS (vanilla, one classic script, globals used by inline `onclick`s). |
+| `public/js/*.js` | All app JS (vanilla classic scripts sharing globals, used by inline `onclick`s). File map + load order: `CLAUDE.md`. |
 | `functions/api/share/[[key]].js` | Cloudflare Pages Function: share-link API (KV). |
 | `functions/api/me.js` | Google sign-in API. Exports `me()` and `isAdmin(user, env)`; `GET /api/me` answers `admin: true/false`. |
 | `functions/api/admin.js` | `GET /api/admin` (admin only): every tree (KV keys without `:`) with title, people, gens, savedAt and views today / 7 days / total. Title uses the tree page's defaults (`title ?? 'રાદડિયા પરિવાર'`). |
@@ -28,14 +28,14 @@ A Gujarati family's patrilineal tree drawn as a mango tree. Real family link: `/
 | `functions/s/[key].js` | Serves `/s/<key>` = `create.html` + link-preview meta tags (og:title/description/image) via HTMLRewriter. Also **counts views** in D1 (`DB`): one per device per tree per UTC day (cookie `v_<key>`, Path `/s/<key>`), skips link-preview bots (UA regex) and `?embed`. |
 | `wrangler.toml` | Pages config: `pages_build_output_dir = "public"`, KV binding `SHARES` (id `4bfff2564ebb4f7ea9d0f45e2be1af39`), `[vars] GOOGLE_CLIENT_ID`, `ADMIN_EMAIL`, R2 `PHOTOS`, D1 `DB` (`family-tree-views`, id `3a70a0fc-5e83-4bb7-84d0-77660d2715a2`; D1 free tier = 100k writes/day, KV only 1k, so counts live in D1). |
 
-`create.html` must load files with **absolute paths** (`/app.js`, `/style.css`): on `/s/<key>` and `/e/<key>` a relative `app.js` would hit `/s/app.js` → the `/s/[key]` function → HTML, and the app breaks.
+`create.html` must load files with **absolute paths** (`/js/core.js`, `/style.css`): on `/s/<key>` and `/e/<key>` a relative `js/core.js` would hit `/s/js/core.js` → the `/s/[key]` function → HTML, and the app breaks.
 
 ## Run, deploy
 - Local (with functions + a **local fake KV** in `.wrangler/`): `npx wrangler pages dev --port 8788` → http://127.0.0.1:8788 (serves `public/` directly; just reload after edits; restart if a function file changes). Links made locally are **not** on Cloudflare.
 - Deploy (wrangler is logged in): `npx wrangler pages deploy --branch main`.
-- Syntax check: `node --check public/app.js`.
+- Syntax check: `for f in public/js/*.js; do node --check $f; done`.
 
-## URL modes (app.js)
+## URL modes (js/core.js)
 - `/`: homepage. `/create`: editor, **admin only**: `#gate` (WhatsApp contact + "Admin? Sign in") covers it when signed out or when `/api/me` says `admin: false`; the server refuses every share POST/DELETE from non-admins anyway. First visit starts with an **empty tree** (`fresh()`, not `SAMPLE`); "＋ New tree" names that empty tree instead of adding a second one (`openTreeName`). ⋯ → "Load sample" still loads the old built-in `SAMPLE`.
 - `/s/<key>`: **read-only** (`viewKey`, `body.view`; `.edit` elements hidden, `.viewonly` shown). Never writes localStorage (`save`/`saveHist` no-op). Data from `/api/share/<key>`, passed through `clean()` (untrusted input).
 - `/e/<key>#<secret>`: **private edit link**. Loads the shared tree into this device's editor if the secret matches (`x-owner` header), stores the secret, then `history.replaceState` to `/e/<key>` (secret removed from the address bar). `/e/<key>` without `#` works on a device that already has the secret.
@@ -106,7 +106,7 @@ localStorage keys: `familyTree`, `familyTreeHistory`, `shareKey`, `shareSecrets`
 2b. ~~Crop step~~: built (square crop + upload progress ring).
 3. Mockups waiting for a decision: `mockups/wife-details-video/` (wife's name in the tap card, Grow → WhatsApp-status video). Owner chose only મૂળ ગામ from "family details" (built); wife + video not approved yet. Video recording is doubtful on iPhone Safari: test before promising.
 4. `public/safari-test.html` is uncommitted but gets deployed (it's in `public/`); ask the owner whether to delete it.
-5. Archived money ideas: `mockups/archive/earn-options.html` (price tiers, referral bar, framed prints, samaj offer).
+5. Archived money ideas (mockup deleted 2026-12-11): (price tiers, referral bar, framed prints, samaj offer).
 
 ## Ideas not built yet
-Breeze: make the background crown foliage (canvas `#folc`) move gently, paused while pinch/panning (owner wants this, later; a first try that swayed only the named leaves was rolled back; Dec 2026 mockups `mockups/breeze.html` also rejected as "not realistic": whole-crown rotate/skew, and canvas strip-warp bend + rustle). "Suggest an addition" from read-only links (relatives propose, owner approves); English ⇄ Gujarati name toggle; family stats card; "My trees" (several trees per device; now one tree per browser); birthdays, a 'passed away' flag, daughters/spouses.
+Breeze: make the background crown foliage (canvas `#folc`) move gently, paused while pinch/panning (owner wants this, later; a first try that swayed only the named leaves was rolled back; Dec 2026 mockups (deleted) also rejected as "not realistic": whole-crown rotate/skew, and canvas strip-warp bend + rustle). "Suggest an addition" from read-only links (relatives propose, owner approves); English ⇄ Gujarati name toggle; family stats card; "My trees" (several trees per device; now one tree per browser); birthdays, a 'passed away' flag, daughters/spouses.

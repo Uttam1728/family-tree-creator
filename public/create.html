@@ -88,7 +88,18 @@
 <div id="relCard" hidden><div></div><button type="button" title="Clear" onclick="clearRel()">✕</button></div>
 <div id="dragcover"></div>
 
-<script src="/app.js"></script>
+<!-- app JS: classic scripts sharing globals, order matters (see CLAUDE.md) -->
+<script src="/js/core.js"></script>
+<script src="/js/foliage.js"></script>
+<script src="/js/render.js"></script>
+<script src="/js/editor.js"></script>
+<script src="/js/sync.js"></script>
+<script src="/js/trees.js"></script>
+<script src="/js/gestures.js"></script>
+<script src="/js/find.js"></script>
+<script src="/js/grow.js"></script>
+<script src="/js/print.js"></script>
+<script src="/js/boot.js"></script>
 <script>
   function toggle3d() {
     const url = new URL(location.href);

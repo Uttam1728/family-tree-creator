@@ -219,7 +219,7 @@ body { --dock: calc(88px + env(safe-area-inset-bottom)); }
 @keyframes birds-flap { from { transform: scaleY(1); } to { transform: scaleY(-.5); } }
 @media (prefers-reduced-motion: reduce) { #birds { display: none; } }
 @media print { #birds { display: none !important; } }
-/* Sky follows the clock (class set in app.js; daytime = the default body gradient) */
+/* Sky follows the clock (class set in js/gestures.js; daytime = the default body gradient) */
 body.sky-morning { --sky-top: #ffd6b0; --sky-middle: #fff3e2; background: var(--tree-sky); }
 body.sky-evening { --sky-top: #f4a067; --sky-middle: #ffdcb4; background: var(--tree-sky); }
 body.sky-morning header { background: linear-gradient(#ffd6b0ee 60%, #ffd6b000); }
@@ -241,7 +241,7 @@ body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700);
 }
 @media (prefers-reduced-motion: reduce) { #drops { display: none; } }
 @media print { #drops { display: none !important; } }
-/* Tapped name glows gold for a moment (leaves wiggle instead, see app.js) */
+/* Tapped name glows gold for a moment (leaves wiggle instead, see js/gestures.js) */
 #svg g.tapped:not([transform]) .lbl { animation: tap-glow 1.2s ease-in-out; }
 @keyframes tap-glow { 35% { fill: #ffd84a; } }
 /* દીકરી tick in the edit box: turns pink when ticked */
@@ -264,7 +264,7 @@ body.sky-evening header { background: linear-gradient(#f4a067ee 60%, #f4a06700);
 #t3d canvas { display: block; touch-action: none; }
 #t3d .names3 { position: absolute; top: 0; left: 0; }   /* on top of the 3D picture, not below it */
 #t3d .names3, #t3d .names3 * { pointer-events: none; }
-#t3d .names3 svg.hit [data-i], #t3d .names3 svg.hit [data-i] * { pointer-events: auto; }   /* only during a tap check */
+#t3d .names3.hit [data-i], #t3d .names3.hit [data-i] * { pointer-events: auto; }   /* only during a tap check */
 #t3d .names3 text { font-family: 'Noto Serif Gujarati', serif; }
 #t3d .zoom3 { position: absolute; right: calc(10px + env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); z-index: 2; display: flex; flex-direction: column;
   align-items: center; gap: 4px; background: #fffdf8ee; padding: 6px; border-radius: 16px; box-shadow: 0 4px 18px #4a2c1222; }
