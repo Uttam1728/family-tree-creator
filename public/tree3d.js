@@ -503,7 +503,6 @@ scene.add(ground);
 // The gold route (#hl) runs along the wood, so it is painted on the drum just in front of the wood instead.
 const NAME_Z = 1, PAD = 24;                                     // cards sit just in front of the wood; room for tags/glow
 const nameLayer = css.domElement;
-const liveG = live.querySelector(':scope > g');
 function keepNameDrawing(fresh) {
   fresh.querySelectorAll('#handles,.ps-far').forEach(e => e.remove());         // .ps-far = zoomed-out photo dots
   const og = fresh.querySelector(':scope > g');
@@ -515,14 +514,27 @@ const keyOf = el => el.id || 'i' + el.getAttribute('data-i');
 function syncNames() {
   const fresh = live.cloneNode(true);
   keepNameDrawing(fresh);
+  // measured in our own hidden copy: the flat tree hides its small names when it zooms out (.zfar), which would
+  // measure every name as nothing
+  fresh.removeAttribute('id'); fresh.removeAttribute('class');
+  fresh.style.cssText = 'position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none';
+  document.body.append(fresh);
+  const s = fresh.getBoundingClientRect(), u = W / (s.width || 1);          // screen px -> drawing units
+  const fg = fresh.querySelector(':scope > g');
+  // a trunk name wider than the trunk (e.g. with "· 4 પેઢી ઉપર" from મારા સંબંધ) shrinks to fit, or it runs off the bark
+  for (const t of fg.querySelectorAll(':scope > [data-i]:not([transform]) > text[y]')) {
+    const room = 2 * 0.9 * halfWidth(trunkPaths, 0, +t.getAttribute('y'), 1, 0), wide = t.getBoundingClientRect().width * u;
+    if (room > 0 && wide > room) {
+      const k = room / wide;
+      for (const a of ['font-size', 'stroke-width']) if (t.hasAttribute(a)) t.setAttribute(a, +t.getAttribute(a) * k);
+    }
+  }
   paintWoodNames(fresh);                                          // first: the cards below move the names out of `fresh`
   paintRoute(fresh.querySelector('#hl')?.innerHTML || '');
-  const freshBy = new Map([...fresh.querySelector(':scope > g').children].map(c => [keyOf(c), c]));
-  const s = live.getBoundingClientRect(), u = W / (s.width || 1);           // screen px -> drawing units
   const seen = new Set();
-  for (const el of liveG.querySelectorAll(':scope > [data-i], :scope > #title')) {
+  for (const el of [...fg.querySelectorAll(':scope > [data-i], :scope > #title')]) {
     const key = keyOf(el), r = el.getBoundingClientRect();
-    if (!r.width || !freshBy.has(key)) continue;
+    if (!r.width) continue;
     seen.add(key);
     let c = cards.get(key);
     if (!c) {
@@ -537,7 +549,7 @@ function syncNames() {
     const x = (r.left - s.left) * u - PAD, y = (r.top - s.top) * u - PAD;
     c.w = r.width * u + 2 * PAD; c.h = r.height * u + 2 * PAD;
     c.svg.setAttribute('viewBox', `${x} ${y} ${c.w} ${c.h}`);
-    c.g.replaceChildren(freshBy.get(key));
+    c.g.replaceChildren(el);
     const at = new THREE.Vector3(x + c.w / 2 - W / 2, H / 2 - (y + c.h / 2), NAME_Z);
     c.a = bendAngle(at.x);
     c.obj.rotation.y = c.a;                                       // lies on its branch / leaf, turned just like it
@@ -546,6 +558,7 @@ function syncNames() {
     if (c.ghost) c.svg.style.opacity = 0;
     c.obj.position.copy(bend(at));
   }
+  fresh.remove();
   for (const [key, c] of cards) if (!seen.has(key)) { scene.remove(c.obj); c.svg.remove(); cards.delete(key); }
   sharpNow = 0; sharpen();
 }
