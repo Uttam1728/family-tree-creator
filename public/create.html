@@ -101,16 +101,15 @@
 <script src="/js/print.js"></script>
 <script src="/js/boot.js"></script>
 <script>
+  // Shared links open flat; the 3D button reloads with ?3d (three.js loads only then).
   function toggle3d() {
     const url = new URL(location.href);
-    const showFlat = document.documentElement.classList.contains('d3');
-    url.searchParams.delete(showFlat ? '3d' : 'flat');
-    url.searchParams.set(showFlat ? 'flat' : '3d', '');
-    location.href = url.href;
+    url.searchParams.delete('flat');
+    if (document.documentElement.classList.contains('d3')) url.searchParams.delete('3d');
+    else url.searchParams.set('3d', '');
+    location.href = url.href.replace('3d=', '3d');
   }
-  const viewParams = new URLSearchParams(location.search);
-  if (/^\/s\/[a-z0-9-]+\/?$/.test(location.pathname) && !viewParams.has('flat') &&
-      (!viewParams.has('embed') || viewParams.has('3d'))) {
+  if (/^\/s\/[a-z0-9-]+\/?$/.test(location.pathname) && new URLSearchParams(location.search).has('3d')) {
     import('/tree3d.js').catch(error => {
       document.getElementById('t3d')?.remove();
       console.warn('Could not open the 3D view. Showing the flat tree.', error);
