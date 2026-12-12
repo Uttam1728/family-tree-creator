@@ -12,7 +12,7 @@ while (!document.getElementById('loader')?.classList.contains('done')) await wai
 await wait(50);
 
 const PHONE = matchMedia('(pointer: coarse)').matches || innerWidth <= 700;
-const renderer = new THREE.WebGLRenderer({ antialias: !PHONE, alpha: true });   // creation failure leaves the flat renderer visible
+const renderer = new THREE.WebGLRenderer({ antialias: !PHONE, alpha: true, stencil: true });   // stencil: the crown's sharp patch   // creation failure leaves the flat renderer visible
 
 const live = document.getElementById('svg');
 const W = +live.getAttribute('width'), H = +live.getAttribute('height');
@@ -44,7 +44,9 @@ box.id = 't3d';
 box.innerHTML = `<div class="zoom3"><button data-z="in" aria-label="નજીક">+</button><div class="track"><input type="range" min="0" max="100" step="0.5" aria-label="ઝૂમ"></div><button data-z="out" aria-label="દૂર">−</button><button data-z="home" aria-label="આખું વૃક્ષ" class="home">⤢</button></div>`;
 document.body.appendChild(box);
 const bw = () => box.clientWidth, bh = () => box.clientHeight;   // the 3D view = the space between the top and the bottom bar
-renderer.setPixelRatio(Math.min(devicePixelRatio, PHONE ? 1.5 : 2));
+// phones draw at up to 2× (their screens are 2.5–3×; 1.5× made all 3D text soft). ponytail: fixed cap, drop to 1.5
+// while a finger is down if old phones stutter
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(bw(), bh());
 renderer.shadowMap.enabled = !PHONE;                       // shadows = a second drawing pass: computers only
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -404,7 +406,7 @@ meas.querySelectorAll(':scope > g > [data-i][transform*="rotate"]').forEach(el =
   scene.add(leaf); pieces.push(leaf);
 });
 
-let folMesh;
+let folMesh, folK = 1;                                          // folK: the crown picture's pixels per drawing unit
 // background leaves = the app's own painting (#folc), copied (phones: max 3072 px wide, to save memory)
 {
   const folc = document.getElementById('folc');
@@ -413,13 +415,57 @@ let folMesh;
   const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(folc.width * k)); c.height = Math.max(1, Math.round(folc.height * k));
   c.getContext('2d').drawImage(folc, 0, 0, c.width, c.height);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-  const fol = new THREE.Mesh(bentPlane(-70), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  folK = c.width / W;
+  // (stencil: hidden where the sharp patch below sits, or its see-through shading would be drawn twice there)
+  const fol = new THREE.Mesh(bentPlane(-70), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc }));
   fol.renderOrder = -1;
   scene.add(fol); folMesh = fol;
   // a second, slightly smaller copy further back: hidden from the front, thickens the crown when you turn
   const back = new THREE.Mesh(bendGeo(new THREE.PlaneGeometry(W, H, 64, 1).scale(0.96, 0.96, 1).translate(0, 0, -150)), fol.material);
   back.renderOrder = -1.5;
   scene.add(back);
+}
+// Zoomed in past the crown picture's sharpness (phones: ~1 px per drawing unit, ~4 needed up close): when the view
+// stops, the part of the crown on screen is redrawn at screen sharpness on a patch just in front (like the flat view's
+// drawDetail). It marks the stencil, so the soft crown isn't drawn under it. Drawn between the back copy and the crown.
+const folPatch = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false,
+  stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp }));
+folPatch.renderOrder = -1.25; folPatch.visible = false;
+scene.add(folPatch);
+const PATCH_SIDE = PHONE ? 3072 : 4096, patchPt = new THREE.Vector3();
+let patchNow = '';
+function paintFolPatch() {
+  const d = camera.position.distanceTo(controls.target);
+  const want = renderer.getPixelRatio() * bh() / (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  if (growT !== null || !lastFol || want <= folK * 1.15) { folPatch.visible = false; patchNow = ''; return; }
+  // the part of the drawing on screen: a grid of drawing points, keep those that land in view (+ one cell round it)
+  const N = 32, cw = W / N, ch = H / N;
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) {
+    bend(patchPt.set(i * cw - W / 2, H / 2 - j * ch, -70)).project(camera);
+    if (patchPt.z < 1 && Math.abs(patchPt.x) <= 1 && Math.abs(patchPt.y) <= 1) {
+      x0 = Math.min(x0, i * cw); x1 = Math.max(x1, i * cw); y0 = Math.min(y0, j * ch); y1 = Math.max(y1, j * ch);
+    }
+  }
+  if (x1 < x0) { folPatch.visible = false; patchNow = ''; return; }   // (no grid point in view: leave it soft)
+  x0 = Math.max(0, x0 - cw); y0 = Math.max(0, y0 - ch); x1 = Math.min(W, x1 + cw); y1 = Math.min(H, y1 + ch);
+  const rw = x1 - x0, rh = y1 - y0, k = Math.min(want, PATCH_SIDE / rw, PATCH_SIDE / rh);
+  const key = [x0, y0, rw, rh, k].map(v => v.toFixed(1)).join();
+  if (key === patchNow) return;
+  patchNow = key;
+  const c = document.createElement('canvas'); c.width = Math.ceil(rw * k); c.height = Math.ceil(rh * k);
+  const g = c.getContext('2d'), [items, ox, oy] = lastFol, pad = 160;
+  g.setTransform(k, 0, 0, k, (ox - x0) * k, (oy - y0) * k);
+  for (const it of items) {
+    const x = it[1] + ox, y = it[2] + oy;
+    if (x >= x0 - pad && x <= x1 + pad && y >= y0 - pad && y <= y1 + pad) drawFol(g, it);
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  folPatch.geometry.dispose(); folPatch.material.map?.dispose();
+  folPatch.geometry = bendGeo(new THREE.PlaneGeometry(rw, rh, Math.max(2, Math.ceil(64 * rw / W)), 1)
+    .translate(x0 + rw / 2 - W / 2, H / 2 - (y0 + rh / 2), -70));
+  folPatch.material.map = t; folPatch.material.needsUpdate = true; folPatch.visible = true;
 }
 const gy = toW(0, groundY).y;
 const groundFade = document.createElement('canvas');
@@ -706,9 +752,14 @@ syncNames();
 let syncT = 0;
 new MutationObserver(() => { clearTimeout(syncT); syncT = setTimeout(syncNames, 60); })
   .observe(live, { subtree: true, childList: true, attributes: true, characterData: true });
+let sharpAt = 0;
 controls.addEventListener('change', () => {
+  // leaf names re-sharpen during a pinch too (every 150 ms at most; sharpen() only redraws when the zoom step
+  // changes), so they don't turn to pixels until the fingers stop; the heavier bark names wait for the stop
+  const now = performance.now();
+  if (now - sharpAt > 150) { sharpAt = now; sharpen(); }
   clearTimeout(sharpT);
-  sharpT = setTimeout(() => { sharpen(); if (woodLast) paintWoodNames(woodLast, defsLast); }, 250);   // unchanged pictures are skipped
+  sharpT = setTimeout(() => { sharpen(); paintFolPatch(); if (woodLast) paintWoodNames(woodLast, defsLast); }, 250);   // unchanged pictures are skipped
 });
 // every frame: a branch you see edge-on (or from behind) hides its name, like a real tree from the side; otherwise
 // those names squash into lines and pile up over the trunk.
@@ -785,13 +836,16 @@ addEventListener('pointerup', () => zDrag = false);
 zBar.addEventListener('input', () => { zoomGoal = null; zoomTo(barToDist(+zBar.value)); });
 box.querySelector('[data-z="in"]').onclick = () => zoomGoal = camDist() / 1.4;
 box.querySelector('[data-z="out"]').onclick = () => zoomGoal = camDist() * 1.4;
-box.querySelector('[data-z="home"]').onclick = () => { zoomGoal = null; home(); };
+box.querySelector('[data-z="home"]').onclick = () => { zoomGoal = null; home(); tiltBase = null; };
 controls.addEventListener('start', () => zoomGoal = null);
 
-let tilt = null, touching = 0, asked = false;
+// tilt turns the view from where it is now: after a finger turn (or ⤢) the current view and the phone's current angle
+// become the new zero (tiltBase = null), so letting go never pulls the tree back to the phone's absolute angle (Android)
+let tilt = null, tiltBase = null, touching = 0, asked = false;
 renderer.domElement.addEventListener('pointerdown', () => { touching++; askTilt(); });
-addEventListener('pointerup', () => touching = Math.max(0, touching - 1));
-addEventListener('pointercancel', () => touching = Math.max(0, touching - 1));
+const lift = () => { touching = Math.max(0, touching - 1); tiltBase = null; };
+addEventListener('pointerup', lift);
+addEventListener('pointercancel', lift);
 function askTilt() {                                            // iPhone asks once, on the first touch
   if (asked || !window.DeviceOrientationEvent || !matchMedia('(pointer: coarse)').matches) return;
   asked = true;
@@ -855,7 +909,7 @@ let growT = null;
 const firstBranch = Math.min(...pieces.map(p => p.userData.gen).filter(g => g >= 1));
 const stepOf = p => p.userData.gen < 1 ? 0 : p.userData.gen - firstBranch + 1;
 const lastStep = Math.max(...pieces.map(stepOf));
-window.grow = () => { glide = null; home(); growT = 0; nameLayer.style.transition = 'none'; nameLayer.style.opacity = 0; };
+window.grow = () => { glide = null; home(); tiltBase = null; folPatch.visible = false; patchNow = ''; growT = 0; nameLayer.style.transition = 'none'; nameLayer.style.opacity = 0; };
 function stepGrow(dt) {
   if (growT === null) return;
   growT += dt * 1.5;                                             // steps per second (~5 s for a big tree)
@@ -883,7 +937,11 @@ renderer.setAnimationLoop(() => {
   }
   if (tilt && !touching) {
     o.copy(camera.position).sub(controls.target); sph.setFromVector3(o);
-    sph.theta += (tilt.az - sph.theta) * 0.12; sph.phi += (tilt.pol - sph.phi) * 0.12;
+    if (!tiltBase) tiltBase = { az: tilt.az, pol: tilt.pol, theta: sph.theta, phi: sph.phi };
+    const C = THREE.MathUtils.clamp;
+    const theta = C(tiltBase.theta + tilt.az - tiltBase.az, controls.minAzimuthAngle, controls.maxAzimuthAngle);
+    const phi = C(tiltBase.phi + tilt.pol - tiltBase.pol, controls.minPolarAngle, controls.maxPolarAngle);
+    sph.theta += (theta - sph.theta) * 0.12; sph.phi += (phi - sph.phi) * 0.12;
     camera.position.copy(controls.target).add(o.setFromSpherical(sph));
   }
   const before = controls.target.clone();                       // keep the tree on screen
