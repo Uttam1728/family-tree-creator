@@ -1,7 +1,9 @@
 
-const BARK = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d'); g.fillStyle = '#5a3418'; g.fillRect(0, 0, 256, 256);
+// The bark tile, drawn at any size with the same strokes (the 3D view draws it bigger for sharp bark up close).
+function barkCanvas(S = 256) {
+  const k = S / 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'); g.fillStyle = '#5a3418'; g.fillRect(0, 0, S, S);
+  g.scale(k, k);
   let sd = 11; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 1400; i++) {
     const x = r() * 256, y = r() * 256, l = 4 + r() * 22, dx = (r() - 0.5) * 4, dark = r() < 0.6;
@@ -11,8 +13,9 @@ const BARK = (() => {
       g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + dx, y + oy + l); g.stroke();
     }
   }
-  return c.toDataURL('image/jpeg', 0.72);
-})();
+  return c;
+}
+const BARK = barkCanvas().toDataURL('image/jpeg', 0.72);
 
 const FOL_DEFS = `<radialGradient id="shade"><stop offset="0" stop-color="#173f15" stop-opacity=".16"/><stop offset="1" stop-color="#173f15" stop-opacity="0"/></radialGradient>
     <radialGradient id="mass"><stop offset="0" stop-color="#3f7f2f" stop-opacity=".35"/><stop offset=".75" stop-color="#4d8f37" stop-opacity=".25"/><stop offset="1" stop-color="#4d8f37" stop-opacity="0"/></radialGradient>

@@ -97,14 +97,15 @@ scene.add(sun);
 // bark = the app's own bark picture
 const ROOT_FLARE = 0.35, ROOTS = 7;                                // trunk widening at the ground, number of roots
 const BARK_TILE = 128, WOOD = 1.15, LEAF_CURL = 0.035;
-const barkTex = new THREE.TextureLoader().load(meas.querySelector('#barkp image')?.getAttribute('href') || '');
+// the flat view's bark tile, drawn 4× bigger (1024 px, 8 px per drawing unit; no JPEG blur) so the bark stays sharp up close
+const barkTex = new THREE.CanvasTexture(barkCanvas(1024));
 barkTex.wrapS = barkTex.wrapT = THREE.RepeatWrapping;
 barkTex.colorSpace = THREE.SRGBColorSpace;
 barkTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-// bumpy bark: a relief (normal) map drawn here, 256×256, tiles both ways. Ridges run along the branch (texture v),
+// bumpy bark: a relief (normal) map drawn here, 512×512, tiles both ways. Ridges run along the branch (texture v),
 // so the light catches them like real bark; a few deeper cracks between ridges.
 const barkBump = (() => {
-  const S = 256, hgt = new Float32Array(S * S), rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
+  const S = 512, hgt = new Float32Array(S * S), rnd = (a => () => (a = (a * 16807) % 2147483647) / 2147483647)(7);
   const waves = Array.from({ length: 9 }, (_, k) => ({ f: [3, 5, 7, 9, 12, 16, 21, 27, 34][k], a: 1 / (1 + k * 0.6), ph: rnd() * 6.28, wob: rnd() * 0.6, wf: 1 + Math.floor(rnd() * 3) }));
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = x / S, v = y / S;
@@ -115,7 +116,7 @@ const barkBump = (() => {
   const c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), img = g.createImageData(S, S), at = (x, y) => hgt[((y + S) % S) * S + (x + S) % S];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = (at(x + 1, y) - at(x - 1, y)) * 2.2, dy = (at(x, y + 1) - at(x, y - 1)) * 2.2, l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
+    const dx = (at(x + 1, y) - at(x - 1, y)) * 2.2 * S / 256, dy = (at(x, y + 1) - at(x, y - 1)) * 2.2 * S / 256, l = Math.hypot(dx, dy, 1), o = (y * S + x) * 4;
     img.data[o] = (-dx / l * 0.5 + 0.5) * 255; img.data[o + 1] = (-dy / l * 0.5 + 0.5) * 255; img.data[o + 2] = (1 / l * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
   }
   g.putImageData(img, 0, 0);
@@ -597,9 +598,42 @@ async function embeddedFont() {
 const photoData = new Map();                                      // photo url -> data url (a picture can't load links)
 const woodNow = new Map();                                        // key -> the picture source now on it (skip unchanged)
 const NAME_PX = PHONE ? 6 : 9, NAME_MAX = PHONE ? 2048 : 4096;    // picture pixels per drawing unit; biggest side
-let woodTurn = 0;
+// Zoomed in, branches on screen are repainted sharper (steps of 1.5×, up to 1.5⁴ = 5×) and branches off screen drop
+// back to NAME_PX, so the names stay sharp like the leaf names while all the pictures stay under a memory budget.
+const NAME_SIDE = Math.min(PHONE ? 4096 : 8192, renderer.capabilities.maxTextureSize);   // biggest side when sharp
+const NAME_BUDGET = PHONE ? 12e6 : 40e6;                          // picture pixels for all wood names together (×4 bytes)
+const corner = new THREE.Vector3();
+function onScreen(b) {                                            // any part of this wood piece's names box in view?
+  let x0 = 2, y0 = 2, x1 = -2, y1 = -2;
+  for (const [x, y] of [[b.x0, b.y0], [b.x1, b.y0], [b.x0, b.y1], [b.x1, b.y1], [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2]]) {
+    bend(corner.set(x - W / 2, H / 2 - y, NAME_Z)).project(camera);
+    if (corner.z > 1) return true;                                // behind the camera: can't tell, count it as seen
+    x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y);
+  }
+  return x1 > -1 && x0 < 1 && y1 > -1 && y0 < 1;
+}
+function woodDensity(wood) {                                      // key -> picture pixels per drawing unit for this view
+  const d = camera.position.distanceTo(controls.target);
+  const want = renderer.getPixelRatio() * bh() / (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  let top = NAME_PX;
+  while (top < want && top < NAME_PX * 5) top *= 1.5;
+  for (;;) {
+    const px = new Map();
+    let total = 0;
+    for (const [key, b] of wood) {
+      const w = b.x1 - b.x0 + 2 * PAD, h = b.y1 - b.y0 + 2 * PAD, sharp = top > NAME_PX && onScreen(b);
+      const p = Math.min(sharp ? top : NAME_PX, (sharp ? NAME_SIDE : NAME_MAX) / Math.max(w, h));
+      px.set(key, p); total += w * h * p * p;
+    }
+    if (total <= NAME_BUDGET || top <= NAME_PX) return px;
+    top /= 1.5;                                                   // too many big pictures: a step less sharp
+  }
+}
+let woodTurn = 0, woodLast = null, defsLast = '';
 async function paintWoodNames(wood, defs) {
   const turn = ++woodTurn, NS = 'http://www.w3.org/2000/svg';
+  woodLast = wood; defsLast = defs;
+  const density = woodDensity(wood);
   for (const [key, m] of nameMats) if (!wood.has(key)) m.visible = false;      // that name is gone (or hidden)
   const font = await embeddedFont();
   for (const [key, b] of wood) {
@@ -612,7 +646,7 @@ async function paintWoodNames(wood, defs) {
       photoData.get(url) ? img.setAttribute('href', photoData.get(url)) : img.remove();
     }
     const x = b.x0 - PAD, y = b.y0 - PAD, w = b.x1 - b.x0 + 2 * PAD, h = b.y1 - b.y0 + 2 * PAD;   // clear edge: nothing past it
-    const px = Math.min(NAME_PX, NAME_MAX / w, NAME_MAX / h), pw = Math.round(w * px), ph = Math.round(h * px);
+    const px = density.get(key), pw = Math.round(w * px), ph = Math.round(h * px);
     const src = `<svg xmlns="${NS}" width="${pw}" height="${ph}" viewBox="${x} ${y} ${w} ${h}">`
       + `<style>${font}text{font-family:'Noto Serif Gujarati',serif}</style>${defs}`
       + `<g transform="translate(${TX} ${TY})">${b.els.map(e => new XMLSerializer().serializeToString(e)).join('')}</g></svg>`;
@@ -672,7 +706,10 @@ syncNames();
 let syncT = 0;
 new MutationObserver(() => { clearTimeout(syncT); syncT = setTimeout(syncNames, 60); })
   .observe(live, { subtree: true, childList: true, attributes: true, characterData: true });
-controls.addEventListener('change', () => { clearTimeout(sharpT); sharpT = setTimeout(sharpen, 250); });
+controls.addEventListener('change', () => {
+  clearTimeout(sharpT);
+  sharpT = setTimeout(() => { sharpen(); if (woodLast) paintWoodNames(woodLast, defsLast); }, 250);   // unchanged pictures are skipped
+});
 // every frame: a branch you see edge-on (or from behind) hides its name, like a real tree from the side; otherwise
 // those names squash into lines and pile up over the trunk.
 const SHOW_FROM = 0.2, SHOW_FULL = 0.45;                        // how square-on a branch must face you: faint -> full name
