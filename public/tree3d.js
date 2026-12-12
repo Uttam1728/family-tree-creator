@@ -212,10 +212,11 @@ function addMesh(geo, from, i, gen, nameKey = null) {
   const ms = new THREE.Mesh(geo, bark);
   ms.position.copy(from); ms.castShadow = ms.receiveShadow = true;
   ms.userData = { i, gen };
-  if (skin) { skin.setAttribute('position', geo.attributes.position); ms.add(new THREE.Mesh(skin, nameMat(nameKey))); }
+  if (skin) { skin.setAttribute('position', geo.attributes.position); ms.add(new THREE.Mesh(skin, nameMat(nameKey))); skins.set(nameKey, { ms, skin }); }
   scene.add(ms); pieces.push(ms);
   return ms;
 }
+const skins = new Map();                                          // name key -> its wood piece + skin (to lend to children)
 const genOf = p => { let g = 0; for (let q = p; q.par; q = q.par) g++; return g; };
 
 // trunk: from the fork (0,0) straight down to the ground, as wide as drawn, with a dome on top
@@ -345,6 +346,28 @@ for (const p of branches) {
   roundEnd(pts, r, p.kids ? 0.8 : 1, true);
   const shade = forkShade(pts, r, true, p.kids > 0, 0.18);
   addMesh(tube(pts, r, start > 20 ? 20 : 12, shade), origin, p.i, generation, String(p.i));
+}
+// near a fork a name runs over the neighbouring wood (parent, a brother's thick base, a son), which is nearer and hid
+// that end of it: each branch's name picture is also laid on those pieces' skins (it's clear outside the name). Each
+// lent copy is shown only while its piece overlaps the name's box (paintWoodNames), so the GPU skips the rest.
+const lent = [];                                                  // { mesh, key, x0, y0, x1, y1 }: piece box, flat drawing units
+const kidsOf = new Map();
+for (const p of branches) { const k = String(p.par?.i); kidsOf.set(k, [...(kidsOf.get(k) || []), String(p.i)]); }
+for (const p of branches) {
+  const key = String(p.i), parKey = String(p.par?.i);
+  const near = new Set([skins.has(parKey) ? parKey : 'trunk', ...(kidsOf.get(parKey) || []), ...(kidsOf.get(key) || [])]);
+  near.delete(key);
+  for (const k of near) {
+    const s = skins.get(k);
+    if (!s) continue;
+    const uv = s.skin.attributes.uv;
+    let u0 = 1, u1 = 0, v0 = 1, v1 = 0;
+    for (let j = 0; j < uv.count; j++) { const u = uv.getX(j), v = uv.getY(j); u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const mesh = new THREE.Mesh(s.skin, nameMat(key));
+    mesh.visible = false;
+    s.ms.add(mesh);
+    lent.push({ mesh, key, x0: u0 * W, x1: u1 * W, y0: H - v1 * H, y1: H - v0 * H });
+  }
 }
 
 // 3D named leaves: the app's leaf outline, curled, at the drawing's place/angle/size
@@ -615,7 +638,7 @@ function syncNames() {
     c.obj.rotation.y = c.a;                                       // lies on its branch / leaf, turned just like it
     c.always = key === 'title';                                   // the family name sits on no branch: always shown, faces you
     c.ghost = isWoodName(el);                                     // painted on the bark: the card only catches taps
-    if (c.ghost) c.svg.style.opacity = 0;
+    c.op = -1;                                                    // faceCards sets its opacity (ghost or not) next frame
     c.obj.position.copy(bend(at));
   }
   fresh.remove();
@@ -680,7 +703,11 @@ async function paintWoodNames(wood, defs) {
   const turn = ++woodTurn, NS = 'http://www.w3.org/2000/svg';
   woodLast = wood; defsLast = defs;
   const density = woodDensity(wood);
-  for (const [key, m] of nameMats) if (!wood.has(key)) m.visible = false;      // that name is gone (or hidden)
+  for (const l of lent) {                                          // lent copies: only on pieces this name's box reaches
+    const b = wood.get(l.key);
+    l.mesh.visible = !!b && b.x0 - PAD < l.x1 && b.x1 + PAD > l.x0 && b.y0 - PAD < l.y1 && b.y1 + PAD > l.y0;
+  }
+  for (const [key, m] of nameMats) if (!wood.has(key)) m.userData.on = m.visible = false;   // that name is gone (or hidden)
   const font = await embeddedFont();
   for (const [key, b] of wood) {
     if (turn !== woodTurn) return;                                // a newer set of names came in meanwhile
@@ -713,7 +740,7 @@ async function paintWoodNames(wood, defs) {
       // the skin's flat-drawing coordinates (0..1 over the whole drawing) -> this little picture's own corner
       t.repeat.set(W / w, H / h); t.offset.set(-x / w, (y + h - H) / h);
       t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy();
-      mat.map?.dispose(); mat.map = t; mat.visible = true; mat.needsUpdate = true;
+      mat.map?.dispose(); mat.map = t; mat.userData.on = true; mat.visible = barkNames; mat.needsUpdate = true;
     } catch (e) { console.warn('Could not paint a name on the wood.', e); }
   }
 }
@@ -740,9 +767,21 @@ function paintRoute(html) {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src);
 }
 let sharpNow = 0, sharpT = 0;
+// Wood names: zoomed out, a bark picture shrunk ~10× smears its letters, so the names show as text cards (crisp, like
+// the leaf names); zoomed in past BARK_FROM screen pixels per drawing unit they switch to the pictures wrapped on the bark.
+const BARK_FROM = 2.5;
+let barkNames = false;
+function nameMode(pxPerUnit) {
+  const bark = pxPerUnit * renderer.getPixelRatio() >= BARK_FROM;
+  if (bark === barkNames) return;
+  barkNames = bark;
+  for (const m of nameMats.values()) m.visible = bark && !!m.userData.on;
+  for (const c of cards.values()) if (c.ghost) c.op = -1;           // faceCards re-applies their opacity
+}
 function sharpen() {                                            // redraw names as sharp as this zoom needs
   const d = camera.position.distanceTo(controls.target);
   const pxPerUnit = bh() / (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  nameMode(pxPerUnit);
   const k = Math.min(6, Math.max(1, Math.ceil(pxPerUnit * devicePixelRatio * 2) / 2));
   if (k === sharpNow) return;
   sharpNow = k;
@@ -771,7 +810,7 @@ function faceCards() {
     if (c.always) c.obj.rotation.y = Math.atan2(dx, dz);   // family name (on no branch) and trunk names (round trunk): face you
     const facing = (Math.sin(c.a) * dx + Math.cos(c.a) * dz) / len;           // 1 = its branch faces you, 0 = edge-on
     const op = c.always ? 1 : Math.round(THREE.MathUtils.clamp((facing - SHOW_FROM) / (SHOW_FULL - SHOW_FROM), 0, 1) * 20) / 20;
-    if (op !== c.op) { c.op = op; c.svg.style.opacity = c.ghost ? 0 : op; c.svg.style.visibility = op ? '' : 'hidden'; }
+    if (op !== c.op) { c.op = op; c.svg.style.opacity = c.ghost && barkNames ? 0 : op; c.svg.style.visibility = op ? '' : 'hidden'; }
   }
 }
 
