@@ -59,7 +59,7 @@ box.appendChild(css.domElement);
 const scene = new THREE.Scene();
 // Round tree: the flat drawing is laid on part of a big upright drum round the trunk, so its sides curve back.
 // Turn round it and you see the side branches open up instead of a flat card. Names are separate cards (below).
-const BEND = 0.55;                                                // how far (radians) the drawing's side edges curve back
+const BEND = 0.01;                                                // how far (radians) the drawing's side edges curve back
 const BR = W / 2 / BEND, BX = toW(0, 0).x;                        // drum radius, trunk's x
 const bendAngle = x => (x - BX) / BR;
 function bend(v) {                                                // flat drawing point (z = depth) -> on the drum
@@ -82,7 +82,7 @@ controls.maxAzimuthAngle = THREE.MathUtils.degToRad(90);
 controls.minPolarAngle = THREE.MathUtils.degToRad(50);
 controls.maxPolarAngle = THREE.MathUtils.degToRad(98);
 controls.screenSpacePanning = true;
-// like the flat tree and maps: drag = move. Turn = two fingers, right-drag, Shift+drag, or tilting the phone.
+// like the flat tree and maps: drag = move. Turn = two fingers, right-drag or Shift+drag (phone tilt does not turn it: owner, Dec 2026).
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
 controls.zoomSpeed = 1; // pinch follows the ratio between finger distances, like the flat view
@@ -814,7 +814,7 @@ function faceCards() {
   }
 }
 
-// ---------- camera, zoom bar, phone tilt ----------
+// ---------- camera, zoom bar ----------
 // what the starting view fits: the tree itself (wood, leaves, family name), not the whole drawing sheet with its
 // empty margins, which left a small tree on a tall phone. Measured once, before ઊગતું જુઓ shrinks anything.
 let treeBox = null;
@@ -875,28 +875,9 @@ addEventListener('pointerup', () => zDrag = false);
 zBar.addEventListener('input', () => { zoomGoal = null; zoomTo(barToDist(+zBar.value)); });
 box.querySelector('[data-z="in"]').onclick = () => zoomGoal = camDist() / 1.4;
 box.querySelector('[data-z="out"]').onclick = () => zoomGoal = camDist() * 1.4;
-box.querySelector('[data-z="home"]').onclick = () => { zoomGoal = null; home(); tiltBase = null; };
+box.querySelector('[data-z="home"]').onclick = () => { zoomGoal = null; home(); };
 controls.addEventListener('start', () => zoomGoal = null);
 
-// tilt turns the view from where it is now: after a finger turn (or ⤢) the current view and the phone's current angle
-// become the new zero (tiltBase = null), so letting go never pulls the tree back to the phone's absolute angle (Android)
-let tilt = null, tiltBase = null, touching = 0, asked = false;
-renderer.domElement.addEventListener('pointerdown', () => { touching++; askTilt(); });
-const lift = () => { touching = Math.max(0, touching - 1); tiltBase = null; };
-addEventListener('pointerup', lift);
-addEventListener('pointercancel', lift);
-function askTilt() {                                            // iPhone asks once, on the first touch
-  if (asked || !window.DeviceOrientationEvent || !matchMedia('(pointer: coarse)').matches) return;
-  asked = true;
-  const on = () => addEventListener('deviceorientation', e => {
-    if (e.gamma == null) return;
-    tilt = { az: THREE.MathUtils.degToRad(THREE.MathUtils.clamp(e.gamma * 2.2, -90, 90)),
-             pol: THREE.MathUtils.degToRad(90 - THREE.MathUtils.clamp((e.beta - 45) * 1.1, -8, 40)) };
-  });
-  if (DeviceOrientationEvent.requestPermission) DeviceOrientationEvent.requestPermission().then(r => r === 'granted' && on()).catch(() => {});
-  else on();
-}
-const sph = new THREE.Spherical(), o = new THREE.Vector3();
 
 // ---------- taps: same as the flat tree (card, relationship, find-pick, double tap on "me") ----------
 // Hit test: the names layer first (exactly what the flat tree uses), else the 3D wood/leaf under the finger.
@@ -948,7 +929,7 @@ let growT = null;
 const firstBranch = Math.min(...pieces.map(p => p.userData.gen).filter(g => g >= 1));
 const stepOf = p => p.userData.gen < 1 ? 0 : p.userData.gen - firstBranch + 1;
 const lastStep = Math.max(...pieces.map(stepOf));
-window.grow = () => { glide = null; home(); tiltBase = null; folPatch.visible = false; patchNow = ''; growT = 0; nameLayer.style.transition = 'none'; nameLayer.style.opacity = 0; };
+window.grow = () => { glide = null; home(); folPatch.visible = false; patchNow = ''; growT = 0; nameLayer.style.transition = 'none'; nameLayer.style.opacity = 0; };
 function stepGrow(dt) {
   if (growT === null) return;
   growT += dt * 1.5;                                             // steps per second (~5 s for a big tree)
@@ -973,15 +954,6 @@ renderer.setAnimationLoop(() => {
     const d = camDist(), next = d + (zoomGoal - d) * 0.18;
     zoomTo(next);
     if (Math.abs(next - zoomGoal) < 0.5) zoomGoal = null;
-  }
-  if (tilt && !touching) {
-    o.copy(camera.position).sub(controls.target); sph.setFromVector3(o);
-    if (!tiltBase) tiltBase = { az: tilt.az, pol: tilt.pol, theta: sph.theta, phi: sph.phi };
-    const C = THREE.MathUtils.clamp;
-    const theta = C(tiltBase.theta + tilt.az - tiltBase.az, controls.minAzimuthAngle, controls.maxAzimuthAngle);
-    const phi = C(tiltBase.phi + tilt.pol - tiltBase.pol, controls.minPolarAngle, controls.maxPolarAngle);
-    sph.theta += (theta - sph.theta) * 0.12; sph.phi += (phi - sph.phi) * 0.12;
-    camera.position.copy(controls.target).add(o.setFromSpherical(sph));
   }
   const before = controls.target.clone();                       // keep the tree on screen
   controls.target.x = THREE.MathUtils.clamp(controls.target.x, -W / 2, W / 2);
