@@ -32,8 +32,8 @@ function render() {
     n.n = n.children.reduce((t, c) => t + c.n, 0); // descendants at the tips, drives branch thickness
     n.s = (n.children[0].s + n.children.at(-1).s) / 2;
   })(fork, 0);
-  const fan = all(fork), L = Math.max(slot, 1), D = Math.max(1, ...fan.map(n => n.d)), FULL = 20, FILL = 8;
-  const full = L >= FULL, fill = L < FILL; // FULL: own branches make the crown; FILL: below this, extra leaves complete it
+  const fan = all(fork), L = Math.max(slot, 1), D = Math.max(1, ...fan.map(n => n.d)), FULL = 20;
+  const full = L >= FULL; // FULL: branches spread the whole fan; smaller trees rise steeper
   const polar = (r, a) => [r * Math.cos(a), -r * Math.sin(a)];
   fan.forEach(n => {
     // smaller trees: inner generations rise steeply and the crown spreads wide, like a real tree (not a candelabra)
@@ -50,19 +50,32 @@ function render() {
   })(fork, 0, 0);
   const at = (n, dist, ang) => [n.x + dist * Math.cos(ang), n.y - dist * Math.sin(ang)]; // point beyond a node, outward
 
-  // Crown around every branch tip. Most families fill it by themselves: an oval hugging the tips. A tiny one gets a
-  // full round dome (a bit wider than tall, even for one person), completed with extra leaves further down.
-  const tips = fan.map(n => at(n, n.leaf ? LEAF : 50, n.a)).concat([[0, 0]]);
-  const xs = tips.map(p => p[0]), ys = tips.map(p => p[1]);
-  const ccx = (Math.min(...xs) + Math.max(...xs)) / 2, ARY = 0.72, CROWN_MIN = 300, LIFT = 0.4;
-  let ccy = (Math.min(...ys) + Math.max(...ys)) / 2, crx = (Math.max(...xs) - Math.min(...xs)) / 2 + 40, cry = (Math.max(...ys) - Math.min(...ys)) / 2 + 40;
-  if (fill) {
-    const fitCrown = () => { crx = Math.max(CROWN_MIN, ...tips.map(([x, y]) => Math.hypot(x - ccx, (y - ccy) / ARY) + 40)); };
-    fitCrown();
-    if (crx === CROWN_MIN) { ccy = Math.min(ccy, -LIFT * crx * ARY); fitCrown(); } // small tree: crown sits on the trunk top, not around it
-    cry = crx * ARY;
-  }
+  // Crown: its edge is traced by the outer leaves. Seen from the fork, at every angle the edge sits a little beyond the
+  // leaf there (smoothed so it reads as one round arc), and each side ends at that side's lowest leaf (owner, Dec 2026:
+  // no leaves hanging lower just to complete a geometric half circle). Very small families get a minimum round crown.
+  const angOf = (x, y) => { const a = Math.atan2(-y, x) / DEG; return a < -90 ? a + 360 : a; }; // 0 = right, 90 = up, 180 = left
+  const M = 35, SMOOTH = 14, FEW = 6, R_MIN = 240; // M: room beyond a leaf tip; SMOOTH: smoothing half-width in degrees
+  const tp = fan.filter(n => !n.children.length).map(n => at(n, n.leaf ? LEAF : 50, n.a))
+    .map(([x, y]) => [angOf(x, y), Math.hypot(x, y) + M]).sort((p, q) => p[0] - q[0]);
+  const few = tp.length < FEW;
+  const a0 = Math.min(Math.floor(tp[0][0]) - 4, few ? 0 : 1e9), a1 = Math.max(Math.ceil(tp.at(-1)[0]) + 4, few ? 180 : -1e9);
+  const lin = a => { // straight line between neighbouring tips
+    if (a <= tp[0][0]) return tp[0][1];
+    if (a >= tp.at(-1)[0]) return tp.at(-1)[1];
+    const j = tp.findIndex(p => p[0] >= a), [pa, pr] = tp[j - 1], [qa, qr] = tp[j];
+    return pr + (qr - pr) * (a - pa) / (qa - pa || 1);
+  };
+  const raw = []; for (let a = a0; a <= a1; a++) raw.push(Math.max(lin(a), few ? R_MIN : 0));
+  const prof = raw.map((r, i) => { const w = raw.slice(Math.max(0, i - SMOOTH), i + SMOOTH + 1); return Math.max(r, w.reduce((s, v) => s + v, 0) / w.length); });
+  const pts = prof.map((r, i) => [r * Math.cos((a0 + i) * DEG), -r * Math.sin((a0 + i) * DEG)]);
+  const px = pts.map(p => p[0]), py = pts.map(p => p[1]);
+  const ccx = (Math.min(...px) + Math.max(...px)) / 2, crx = (Math.max(...px) - Math.min(...px)) / 2;
+  const ccy = (Math.min(...py) + Math.max(...py)) / 2, cry = (Math.max(...py) - Math.min(...py)) / 2;
   const cx0 = ccx - crx, cx1 = ccx + crx, cy0 = ccy - cry, cy1 = ccy + cry;
+  const inCrown = (x, y, m = 0) => {
+    const a = angOf(x, y); if (a < a0 - 2 || a > a1 + 2) return false;
+    return Math.hypot(x, y) <= prof[Math.min(prof.length - 1, Math.max(0, Math.round(a - a0)))] + m;
+  };
   const trunkLen = Math.max(70 + trunk.length * 34, cy1 + 60);
 
   // a strip of sky above the tree is reserved for the family title, so it never covers branches or leaves
@@ -210,13 +223,13 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     const rib = ribbon(P, w0, w1, [0, 0], c.i * 2.4, { ease: true });
     wood += `<g data-b="${c.i}"><path d="${rib}"/><circle cx="${c.x}" cy="${c.y}" r="${w1 / 2}"/></g>`;
     if (buildFoliage) { // leaf bunches on short twigs along both sides of the branch, angled forward
-      const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 45));
+      const steps = Math.max(2, Math.round(Math.hypot(c.x - p.x, c.y - p.y) / 35));
       for (let k = 1; k < steps; k++) {
         const t = k / steps, [bx, by] = bez(P, t), [dx, dy] = dbez(P, t), len = Math.hypot(dx, dy) || 1, ta = Math.atan2(dy, dx) / DEG;
         const half = (w0 + (w1 - w0) * t) / 2, nx = -dy / len, ny = dx / len;
         samples.push([bx, by, half]);
         for (const side of [1, -1]) {
-          if (rnd() > 0.65) continue;
+          if (rnd() > 0.97) continue;
           const off = half + 10 + rnd() * 28, rx = bx + nx * off * side, ry = by + ny * off * side;
           sprouts.push(twigTo(bx + nx * half * 0.7 * side, by + ny * half * 0.7 * side, rx, ry), ...rosette(rx, ry, ta + side * 60, 0.1, 150));
         }
@@ -249,7 +262,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
     // દીકરી's branch: a rose band behind her name (sized and placed in placeBands once names have settled)
     names += `<g data-i="${c.i}">${c.girl ? `<use class="band" href="#b${c.i}" fill="none" stroke="#d9779a" stroke-opacity=".9" stroke-linecap="round" visibility="hidden"/>` : ''}<text class="lbl" dominant-baseline="central" font-size="${Math.round(Math.max(c.d === 1 ? 21 : 17.5, Math.min(26, w1 * 0.6)))}" font-weight="700" fill="${c.name ? '#fff' : '#d8c3a5'}" stroke="${c.girl ? '#7a1f45' : '#2a1608'}" stroke-width="2.6" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" data-fwd="${fwd ? 1 : 0}"${c.lt !== undefined ? ' data-pin="1"' : ''} startOffset="${(c.lt !== undefined ? (fwd ? c.lt : 1 - c.lt) * 100 : fwd ? 68 : 32).toFixed(1)}%" text-anchor="middle">${label(c)}</textPath></text>${me ? `<text class="tag" dy="1.15em" dominant-baseline="central" font-size="12" font-weight="700" fill="#ffd84a" stroke="#2a1608" stroke-width="3" stroke-linejoin="round" paint-order="stroke"><textPath href="#b${c.i}" text-anchor="middle">${word(c)}</textPath></text>` : ''}${c.ph ? `<g class="bph">${photoSVG(c.ph, 15, c.girl ? '#fff0f5' : '#fff3dc')}</g>` : ''}</g>`;
   }));
-  // Smaller families: invisible guide lines through the empty parts of the crown, for extra leaves to fill it.
+  // Invisible guide lines through the empty parts of the crown, for extra leaves to fill it.
   // No wood is drawn there: a branch without a name would look like a missing person.
   // Own random stream: the same tree always gets the same leaves, with or without cached foliage.
   let dseed = 11; const drnd = () => (dseed = (dseed * 16807) % 2147483647) / 2147483647;
@@ -257,13 +270,13 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
   fan.forEach(c => c.P && [0.25, 0.5, 0.75, 1].forEach(t => { const [x, y] = bez(c.P, t); woodPts.push([x, y, c.w / 2, c.i]); }));
   fan.forEach(c => c.leaf && woodPts.push([...tipOf(c), 3, c.i]));
   const spots = [];
-  for (const [f, m] of full ? [] : [[0.42, 5], [0.72, 9], [0.92, 13]]) for (let k = 0; k < m; k++) {
+  for (const [f, m] of [[0.3, 4], [0.45, 7], [0.6, 10], [0.75, 13], [0.9, 17]]) for (let k = 0; k < m; k++) { // big trees too: only real gaps pass the distance check below
     const th = (-15 + 210 * (k + 0.5) / m) * DEG; // around the dome, not down into the trunk
     spots.push([ccx + crx * f * Math.cos(th), ccy - cry * f * Math.sin(th)]);
   }
   for (const [tx, ty] of spots) {
     const ang = Math.atan2(-ty, tx) / DEG;
-    if ((ang < -25 && ang > -155) || woodPts.some(([x, y]) => Math.hypot(x - tx, y - ty) < 110)) continue;
+    if ((ang < -25 && ang > -155) || woodPts.some(([x, y]) => Math.hypot(x - tx, y - ty) < 70)) continue;
     let a = null, ad = 1e9; // grow from the nearest wood that is nearer the trunk top
     for (const p of woodPts) { const d = Math.hypot(p[0] - tx, p[1] - ty); if (p[2] >= 8 && Math.hypot(p[0], p[1]) < Math.hypot(tx, ty) * 0.75 && d < ad) { ad = d; a = p; } } // real wood, not a leaf stalk
     if (!a) continue;
@@ -292,15 +305,15 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       }
     });
     // fill gaps in the crown, but only within reach of a branch, hung on a twig from it (nothing floats in the air)
-    const step = full ? 56 : 42; // smaller families: a denser crown
+    const step = 32; // every family gets the dense crown (owner: more leaves = a healthier tree)
     for (let gy = cy0; gy < cy1; gy += step) for (let gx = cx0; gx < cx1; gx += step) {
       const x = gx + (rnd() - 0.5) * 55, y = gy + (rnd() - 0.5) * 55, ang = Math.atan2(-y, x) / DEG;
-      if (((x - cxm) / ex) ** 2 + ((y - cym) / ey) ** 2 > 1 || Math.hypot(x, y) < 120 || (ang < -25 && ang > -155)) continue;
+      if (!inCrown(x, y, -20) || Math.hypot(x, y) < 120 || (ang < -25 && ang > -155)) continue;
       let best = null, bd = 1e9;
       for (const sm of samples) { const d = Math.hypot(x - sm[0], y - sm[1]) - sm[2]; if (d < bd) { bd = d; best = sm; } }
-      if (!best || bd > 75) continue;
+      if (!best) continue; // fill all of the crown; far bunches just have no twig
       const a2 = Math.atan2(y - best[1], x - best[0]);
-      inner.push(...(best[3] ? [] : [twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y)]), ...rosette(x, y, a2 / DEG, 0.22)); // twig only from real wood
+      inner.push(...(best[3] || bd > 95 ? [] : [twigTo(best[0] + Math.cos(a2) * best[2] * 0.7, best[1] + Math.sin(a2) * best[2] * 0.7, x, y)]), ...rosette(x, y, a2 / DEG, 0.22)); // twig only from real wood
     }
     // bright bunches at every outer branch end and named leaf, each on a twig from the branch end
     fan.forEach(n => {
@@ -312,7 +325,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
       }
     });
   }
-  if (buildFoliage) foliageCache = { key: folKey, scene: fol.concat(inner, sprouts, ends), branchSeeds };
+  if (buildFoliage) foliageCache = { key: folKey, scene: fol.concat(inner, sprouts, ends).filter(f => f[0] !== 'leaf' || inCrown(f[1], f[2], 25)), branchSeeds };
   // Repeating SVG bark textures stall Android GPU rasterisation on wide pinch-outs.
   s += `<defs>${defs}<clipPath id="phc" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath></defs><g fill="${live || androidZoom ? '#5a3418' : 'url(#barkp)'}">${wood}</g><g data-b="t">${ridges}</g><g fill="#b07a48" opacity=".3">${light}</g><g id="hl" pointer-events="none"></g>${twig}${names}`;
 
