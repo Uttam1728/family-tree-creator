@@ -196,6 +196,7 @@
 <body>
 <div class="top">
   <a class="brand" href="/">🌳 પરિવાર વૃક્ષ</a>
+  <a class="wa-pill" id="adminLink" href="/admin" hidden style="margin:0 8px 0 auto;background:#6b4a22">🛠 Admin</a>
   <a class="wa-pill" href="#contact">💬 સંપર્ક</a>
 </div>
 <main>
@@ -318,6 +319,7 @@
 sessionStorage.setItem('appHome', '1'); // installed app: launches land here; trees opened from here stay open
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+fetch('/api/me', { cache: 'no-store' }).then(r => r.ok && r.json()).then(a => { if (a?.admin) $('adminLink').hidden = false; }).catch(() => {}); // server still guards /api/admin
 const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') ?? d; } catch { return d; } };
 
 // "Who is who" demo on the sample family (you are વેદ; વેદ's father is આરવ, his elder brother is નિરવ).

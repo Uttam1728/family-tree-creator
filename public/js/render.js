@@ -76,7 +76,7 @@ function render() {
     n.w = Math.max(base, ...n.children.map(c => c.w + MIN_PARENT_WIDTH_GAP));
   }
   const jointRadius = fork.w / 2, trunkBase = jointRadius + 65, trunkBounds = trunkBase + 50;
-  const minX = Math.min(cx0, -trunkBounds, -titleW / 2), maxX = Math.max(cx1, trunkBounds, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 55; // +25 = credit line under the ground
+  const minX = Math.min(cx0, -trunkBounds, -titleW / 2), maxX = Math.max(cx1, trunkBounds, minX + titleW), minY = cy0 - titleH, maxY = trunkLen + 185; // the lawn (to ~T+150) and the credit line under it
   W = maxX - minX + 40; H = maxY - minY + 40;
   const ox = -minX + 20, oy = -minY + 20;
   geo = { ox, oy, T: trunkLen, trunk, fork, titleY: titleH ? minY + titleH : null };
@@ -109,12 +109,36 @@ function render() {
     <linearGradient id="lf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9fd16c"/><stop offset=".42" stop-color="#e6f7cf"/><stop offset=".58" stop-color="#ddf2c2"/><stop offset="1" stop-color="#86bb57"/></linearGradient><linearGradient id="lfu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7fdec"/><stop offset="1" stop-color="#dcefc4"/></linearGradient><linearGradient id="lfd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bcdc98"/><stop offset="1" stop-color="#cfe6b2"/></linearGradient>
     <linearGradient id="pku" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff4f8"/><stop offset="1" stop-color="#f8d6e2"/></linearGradient><linearGradient id="pkd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0b8cb"/><stop offset="1" stop-color="#f6cdd9"/></linearGradient>
     <radialGradient id="gshadow"><stop offset="0" stop-color="#2d3b1a" stop-opacity=".5"/><stop offset="1" stop-color="#2d3b1a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="lawnf"><stop offset="0" stop-color="#76964e"/><stop offset=".75" stop-color="#82a058" stop-opacity=".85"/><stop offset="1" stop-color="#96af69" stop-opacity="0"/></radialGradient>
     ${FOL_DEFS}
     <pattern id="barkp" patternUnits="userSpaceOnUse" width="256" height="256"><image href="${BARK}" width="256" height="256"/></pattern>
   </defs>`;
   s += `<g transform="translate(${ox} ${oy})">`;
 
-  // ground: canopy shadow + grass tufts
+  // ground: a lawn like the 3D view's (mottled green fading at the edge, many tufts), then canopy shadow + grass tufts.
+  // The lawn has its own random numbers: `rnd` also places the leaves, which must stay put.
+  {
+    let ls = 52; const lr = () => (ls = (ls * 16807) % 2147483647) / 2147483647;
+    const rx = Math.min(Math.max(320, (cx1 - cx0) * 0.6), -minX + 20, maxX + 20), ry = 100, cy = T + 45;   // trunk ~40% down, like 3D
+    let mottle = '';
+    for (let i = 0; i < 260; i++) {                                 // darker and lighter patches
+      const a = lr() * Math.PI * 2, r = Math.sqrt(lr()) * 0.9, d = 3 + lr() * 9;
+      mottle += `<ellipse cx="${(Math.cos(a) * r * rx).toFixed(1)}" cy="${(cy + Math.sin(a) * r * ry).toFixed(1)}" rx="${(d * 2.2).toFixed(1)}" ry="${(d * 0.7).toFixed(1)}" fill="${lr() < 0.5 ? '#46692d' : '#aac373'}" fill-opacity=".18"/>`;
+    }
+    s += `<ellipse cx="0" cy="${cy}" rx="${rx}" ry="${ry}" fill="url(#lawnf)"/>${mottle}`;
+    // tufts: blades grouped into one path per colour (3D's colours; a few dry straw ones), back rows shorter
+    const cols = ['#9cbf6a', '#b3cc78', '#8fb35a', '#c8cf86', '#d2c48a'], paths = cols.map(() => '');
+    for (let t = 0; t < 600; t++) {
+      const a = lr() * Math.PI * 2, r = 0.06 + 0.9 * Math.sqrt(lr()), x = Math.cos(a) * r * rx, y = cy + Math.sin(a) * r * ry;
+      const size = (0.5 + 1.6 * lr() ** 2.5) * (0.65 + 0.35 * (y - cy + ry) / (2 * ry));
+      for (let b = 5 + Math.floor(lr() * 5); b > 0; b--) {
+        const c = lr() < 0.12 ? 3 + (lr() < 0.5) : Math.floor(lr() * 3);
+        const bx = x + (lr() - 0.5) * 6 * size, h = (6 + lr() * 14) * size, lean = (lr() - 0.5) * 0.9 * h;
+        paths[c] += `M${bx.toFixed(1)} ${y.toFixed(1)}q${(lean / 2).toFixed(1)} ${(-h / 2).toFixed(1)} ${lean.toFixed(1)} ${(-h).toFixed(1)}`;
+      }
+    }
+    s += `<g fill="none" stroke-linecap="round" stroke-width="1.4">${paths.map((d, k) => `<path d="${d}" stroke="${cols[k]}"/>`).join('')}</g>`;
+  }
   s += `<ellipse cx="0" cy="${T + 5}" rx="${Math.max(220, (cx1 - cx0) * 0.38)}" ry="45" fill="url(#gshadow)"/>`;
   let grass = '';
   for (let k = 0; k < 90; k++) {
@@ -319,7 +343,7 @@ const rosette = (rx, ry, out, inner = 0, spread = 210) => {
      + (root.village ? `<text x="${minX + 54}" y="${minY + (subtitle ? 186 : 142)}" font-size="30" fill="#4a2c12" stroke="#fffaf0" stroke-width="4" paint-order="stroke">🏡 મૂળ ગામ: ${esc(root.village)}</text>` : '')
      + `<path d="M${minX + 54} ${minY + (subtitle ? 162 : 118) + (root.village ? 46 : 0)} h${Math.min(420, 30 + title.length * 34)}" stroke="#7a5a2f" stroke-width="2.5" stroke-linecap="round" opacity=".6"/></g>`;
   // credit under the ground: part of the picture, so it shows on screen, shared links and Print/PDF alike
-  s += `<text x="${maxX - 10}" y="${trunkLen + 62}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a><a class="privacy" href="/privacy" target="_blank"><tspan> · Privacy</tspan></a></text>`; // clickable on screen and in the PDF; Privacy is screen-only
+  s += `<text x="${maxX - 10}" y="${trunkLen + 172}" text-anchor="end" font-size="${Math.min(18, (maxX - minX) / 32).toFixed(1)}" font-style="italic" fill="#6b4a22" opacity=".85">Made with <a href="https://family-tree-creator.pages.dev" target="_blank"><tspan>family-tree-creator.pages.dev</tspan></a> · app by <a href="https://www.linkedin.com/in/ushank-radadiya/" target="_blank"><tspan text-decoration="underline">Ushank Radadiya</tspan></a><a class="privacy" href="/privacy" target="_blank"><tspan> · Privacy</tspan></a></text>`; // clickable on screen and in the PDF; Privacy is screen-only
   s += '<g id="handles"></g></g>';
 
   svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
